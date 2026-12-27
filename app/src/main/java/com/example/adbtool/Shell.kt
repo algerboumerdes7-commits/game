@@ -20,6 +20,7 @@ object Shell {
     val ready = MutableStateFlow(false)
 
     suspend fun connect(context: Context) = withContext(Dispatchers.IO) {
+        Audit.init(context)
         status.value = "جارٍ الاتصال…"
         ready.value = false
         try {
@@ -61,11 +62,14 @@ object Shell {
     }
 
     /** Runs one command, quoting every argument. */
-    suspend fun run(vararg command: String): Result =
-        script(command.joinToString(" ") { "'" + it.replace("'", "'\\''") + "'" })
+    suspend fun run(vararg command: String, source: String? = null): Result =
+        script(command.joinToString(" ") { "'" + it.replace("'", "'\\''") + "'" }, source = source)
 
     /** Runs a shell line as typed, with a time limit. */
-    suspend fun script(command: String, limit: Long = 20_000): Result = withContext(Dispatchers.IO) {
+    suspend fun script(command: String, limit: Long = 20_000, source: String? = null): Result =
+        execute(command, limit).also { Audit.add(source, command, it.code) }
+
+    private suspend fun execute(command: String, limit: Long): Result = withContext(Dispatchers.IO) {
         val adb = manager ?: return@withContext Result(-1, "غير متصل")
         try {
             val stream = adb.openStream("shell:(\n$command\n) 2>&1; echo; echo $MARK\$?")

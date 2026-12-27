@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.*
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Audit.init(applicationContext)
         enableEdgeToEdge()
         setContent { AppTheme { Home() } }
     }
@@ -42,7 +44,7 @@ fun Home() {
     LaunchedEffect(Unit) { Shell.autoConnect(context.applicationContext) }
     val pages = listOf(
         "التطبيقات" to Icons.AutoMirrored.Filled.List, "الأوامر" to Icons.Filled.Build,
-        "الإعدادات" to Icons.Filled.Settings, "السجل" to Icons.Filled.Refresh
+        "الإعدادات" to Icons.Filled.Settings, "الجهاز" to Icons.Filled.Info, "السجل" to Icons.Filled.Refresh
     )
     Scaffold(bottomBar = {
         NavigationBar {
@@ -66,7 +68,12 @@ fun Home() {
                 0 -> Apps()
                 1 -> Console()
                 2 -> Tweaks()
-                else -> Changes()
+                3 -> Insights()
+                else -> {
+                    var page by remember { mutableIntStateOf(0) }
+                    Chips(listOf("التغييرات", "الأوامر المنفذة"), page) { page = it }
+                    if (page == 0) Changes() else AuditList()
+                }
             }
         }
     }

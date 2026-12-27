@@ -35,7 +35,8 @@ class AdbService : Service() {
                 Shell.autoConnect(context)
                 if (!Shell.ready.value) "-5\nADB غير متصل"
                 else {
-                    val result = Shell.run(*command)
+                    Audit.init(context)
+                    val result = Shell.run(*command, source = Access.names(identity))
                     // Binder transactions are limited in size.
                     "${result.code}\n${result.output.take(200_000)}"
                 }

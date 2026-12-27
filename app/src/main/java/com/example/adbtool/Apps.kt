@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class State(val label: String) { ENABLED("مفعّل"), DISABLED("معطّل"), REMOVED("محذوف") }
-private enum class Filter(val label: String) { ALL("الكل"), USER("المستخدم"), SYSTEM("النظام"), OFF("المعطّلة والمحذوفة") }
+private enum class Filter(val label: String) { ALL("الكل"), BLOATWARE("زائدة"), USER("المستخدم"), SYSTEM("النظام"), OFF("المعطّلة والمحذوفة") }
 private data class App(val id: String, val name: String, val system: Boolean, val state: State)
 private data class Action(
     val label: String, val command: List<String>, val undo: List<String>? = null,
@@ -102,7 +102,9 @@ private fun details(context: Context, id: String): String = runCatching {
     val info = context.packageManager.getPackageInfo(id, 0)
     val app = info.applicationInfo!!
     val bytes = (listOf(app.sourceDir) + app.splitSourceDirs.orEmpty()).sumOf { java.io.File(it).length() }
-    "$id\nالإصدار: ${info.versionName ?: "-"}\nحجم APK: ${bytes / 1_048_576} MB\nيستهدف API ${app.targetSdkVersion}"
+    val found = detectTrackers(context, id)
+    "$id\nالإصدار: ${info.versionName ?: "-"}\nحجم APK: ${bytes / 1_048_576} MB\nيستهدف API ${app.targetSdkVersion}" +
+        if (found.isEmpty()) "" else "\nإعلانات وتتبع: ${found.joinToString("، ")}"
 }.getOrDefault(id)
 
 private fun disable(id: String) = Action(
@@ -120,6 +122,24 @@ private fun actions(app: App): List<Action> {
         else add(Action("تفعيل", listOf("pm", "enable", "--user", "0", id),
             listOf("pm", "disable-user", "--user", "0", id)))
         add(Action("إيقاف إجباري", listOf("am", "force-stop", id)))
+        val sdk = android.os.Build.VERSION.SDK_INT
+        if (sdk >= 28) {
+            add(Action("تعليق", listOf("pm", "suspend", "--user", "0", id),
+                listOf("pm", "unsuspend", "--user", "0", id)))
+            add(Action("رفع التعليق", listOf("pm", "unsuspend", "--user", "0", id),
+                listOf("pm", "suspend", "--user", "0", id)))
+            add(Action("تقييد العمل في الخلفية", listOf("cmd", "appops", "set", id, "RUN_ANY_IN_BACKGROUND", "ignore"),
+                listOf("cmd", "appops", "set", id, "RUN_ANY_IN_BACKGROUND", "allow")))
+            add(Action("السماح بالعمل في الخلفية", listOf("cmd", "appops", "set", id, "RUN_ANY_IN_BACKGROUND", "allow"),
+                listOf("cmd", "appops", "set", id, "RUN_ANY_IN_BACKGROUND", "ignore")))
+        }
+        if (sdk >= 33) {
+            fun network(on: String) = listOf("cmd", "connectivity", "set-package-networking-enabled", on, id)
+            add(Action("حجب الإنترنت", listOf("sh", "-c",
+                "cmd connectivity set-chain3-enabled true && cmd connectivity set-package-networking-enabled false $id"),
+                network("true")))
+            add(Action("السماح بالإنترنت", network("true"), network("false")))
+        }
         add(Action("مسح البيانات", listOf("pm", "clear", id),
             warning = "سيُحذف كل ما في التطبيق من حسابات وملفات، ولا يمكن التراجع."))
         if (android.os.Build.VERSION.SDK_INT >= 24 && app.system) add(
@@ -223,7 +243,8 @@ fun Apps() {
                 }.getOrDefault(emptySet())
             }
             // Only installed, enabled and unprotected apps from the file are touched.
-            val work = apps.filter { it.id in ids && it.id !in protected && it.state == State.ENABLED }
+            val work = apps.filter { it.id in ids && it.id !in protected && it.state == State.ENABLED &&
+                PROTECTED_PREFIXES.none { prefix -> it.id.startsWith(prefix) } }
                 .map { it to disable(it.id) }
             if (work.isEmpty()) message = "لا يوجد في الملف ما يمكن تعطيله"
             else pending = "تعطيل ${work.size} تطبيق من الملف؟" to work
@@ -233,6 +254,7 @@ fun Apps() {
     val shown = apps.filter {
         (it.name.contains(query, true) || it.id.contains(query, true)) && when (filter) {
             Filter.ALL -> true
+            Filter.BLOATWARE -> it.id in BLOAT
             Filter.USER -> !it.system
             Filter.SYSTEM -> it.system
             Filter.OFF -> it.state != State.ENABLED
@@ -265,7 +287,7 @@ fun Apps() {
 
     LazyColumn {
         items(shown, key = { it.id }) { app ->
-            val editable = app.id !in protected
+            val editable = app.id !in protected && PROTECTED_PREFIXES.none { app.id.startsWith(it) }
             Row(Modifier.fillMaxWidth().clickable(enabled = editable) { opened = app }
                 .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(app.id)
@@ -273,7 +295,7 @@ fun Apps() {
                     Text(app.name)
                     Text(app.id, style = MaterialTheme.typography.bodySmall)
                     Text(app.state.label + (if (app.system) " · نظام" else "") +
-                        (if (editable) "" else " · محمي"), style = MaterialTheme.typography.labelSmall)
+                        (if (editable) "" else " · محمي") + (if (app.id in BLOAT) " · زائد" else ""), style = MaterialTheme.typography.labelSmall)
                 }
                 if (editable && app.state == State.ENABLED) Checkbox(app.id in selected, { checked ->
                     selected = if (checked) selected + app.id else selected - app.id
@@ -290,6 +312,20 @@ fun Apps() {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(details(context, app.id), style = MaterialTheme.typography.bodySmall)
+                    val exempt by produceState<Boolean?>(null, app.id) {
+                        val result = Shell.run("dumpsys", "deviceidle", "whitelist")
+                        value = if (!result.succeeded()) null
+                        else result.output.lines().any { it.split(',').getOrNull(1) == app.id }
+                    }
+                    exempt?.let { on ->
+                        fun command(add: Boolean) =
+                            listOf("dumpsys", "deviceidle", "whitelist", (if (add) "+" else "-") + app.id)
+                        val label = if (on) "إلغاء استثناء البطارية" else "استثناء من توفير البطارية"
+                        TextButton(enabled = !busy, onClick = {
+                            opened = null
+                            execute(listOf(app to Action(label, command(!on), command(on))))
+                        }) { Text(label) }
+                    }
                     actions(app).forEach { action ->
                         TextButton(enabled = ready && !busy, onClick = {
                             opened = null
