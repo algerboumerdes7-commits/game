@@ -42,14 +42,15 @@ fun Home() {
         )
         Text(status)
         TabRow(selectedTabIndex = tab) {
-            listOf("التطبيقات", "الأوامر", "الإعدادات").forEachIndexed { i, title ->
+            listOf("التطبيقات", "الأوامر", "الإعدادات", "السجل").forEachIndexed { i, title ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
             }
         }
         when (tab) {
             0 -> Apps()
             1 -> Console()
-            else -> Tweaks()
+            2 -> Tweaks()
+            else -> Changes()
         }
     }
 }
@@ -121,7 +122,8 @@ private fun Apps() {
     var apps by remember { mutableStateOf(emptyList<App>()) }
     var query by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    var pending by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+    var pending by remember { mutableStateOf<Pair<Change, List<String>>?>(null) }
+    val context = LocalContext.current
 
     suspend fun refresh() {
         val loaded = loadApps()
@@ -144,7 +146,13 @@ private fun Apps() {
                     style = MaterialTheme.typography.bodySmall)
                 if (app.name !in protectedPackages) Row {
                     fun ask(title: String, vararg cmd: String) {
-                        pending = "$title ${app.name}؟" to cmd.toList()
+                        val undo = when (title) {
+                            "تعطيل" -> listOf("pm", "enable", "--user", "0", app.name)
+                            "تفعيل" -> listOf("pm", "disable-user", "--user", "0", app.name)
+                            "حذف" -> listOf("cmd", "package", "install-existing", "--user", "0", app.name)
+                            else -> listOf("pm", "uninstall", "-k", "--user", "0", app.name)
+                        }
+                        pending = Change("$title ${app.name}", undo) to cmd.toList()
                     }
                     when (app.state) {
                         State.ENABLED -> TextButton({
@@ -167,16 +175,18 @@ private fun Apps() {
         }
     }
 
-    pending?.let { (title, command) ->
+    pending?.let { (change, command) ->
         AlertDialog(
             onDismissRequest = { pending = null },
-            title = { Text(title) },
+            title = { Text("${change.title}؟") },
             text = { Text("تعطيل أو حذف تطبيق نظام قد يعطّل بعض وظائف الهاتف.") },
             confirmButton = {
                 TextButton({
                     pending = null
                     scope.launch {
-                        message = Shell.run(*command.toTypedArray()).output
+                        val result = Shell.run(*command.toTypedArray())
+                        if (result.succeeded()) History.add(context, change)
+                        message = result.output
                         refresh()
                     }
                 }) { Text("تأكيد") }
@@ -212,6 +222,7 @@ private fun Console() {
 private fun Tweaks() {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
+    val context = LocalContext.current
     Text("سرعة الحركات", Modifier.padding(vertical = 12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("0", "0.5", "1").forEach { scale ->
@@ -219,12 +230,53 @@ private fun Tweaks() {
                 scope.launch {
                     val keys = listOf("window_animation_scale",
                         "transition_animation_scale", "animator_duration_scale")
-                    val ok = keys.map { Shell.run("settings", "put", "global", it, scale) }
-                        .all { it.code == 0 }
+                    val ok = keys.map { key ->
+                        val old = Shell.run("settings", "get", "global", key)
+                        val result = Shell.run("settings", "put", "global", key, scale)
+                        if (old.succeeded() && result.succeeded()) {
+                            // "null" means never set; the system default is 1.
+                            val previous = old.output.takeUnless { it == "null" } ?: "1"
+                            History.add(context, Change("$key = $scale",
+                                listOf("settings", "put", "global", key, previous)))
+                        }
+                        result
+                    }.all { it.succeeded() }
                     message = if (ok) "تم: ${scale}x" else "فشل التغيير"
                 }
             }) { Text("${scale}x") }
         }
     }
     Text(message)
+}
+
+@Composable
+private fun Changes() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val ready by Shell.ready.collectAsState()
+    var changes by remember { mutableStateOf(History.load(context)) }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun undo(count: Int) {
+        busy = true
+        scope.launch {
+            message = History.undo(context, count)
+            changes = History.load(context)
+            busy = false
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val enabled = ready && !busy && changes.isNotEmpty()
+        Button(onClick = { undo(1) }, enabled = enabled) { Text("تراجع عن الأخير") }
+        OutlinedButton(onClick = { undo(changes.size) }, enabled = enabled) { Text("تراجع عن الكل") }
+    }
+    Text(message)
+    if (changes.isEmpty()) Text("لا توجد تغييرات مسجلة")
+    LazyColumn {
+        items(changes.asReversed()) {
+            Text(it.title, Modifier.padding(vertical = 8.dp))
+            HorizontalDivider()
+        }
+    }
 }
