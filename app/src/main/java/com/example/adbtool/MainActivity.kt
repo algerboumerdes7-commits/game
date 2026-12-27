@@ -36,6 +36,10 @@ fun Home() {
     val status by Shell.status.collectAsState()
     Column(Modifier.safeDrawingPadding().padding(horizontal = 12.dp)) {
         Connection()
+        if (Build.VERSION.SDK_INT < 30) Text(
+            "من الحاسوب بعد كل إعادة تشغيل: adb tcpip 5555 ثم اضغط «اتصال»",
+            style = MaterialTheme.typography.bodySmall
+        )
         Text(status)
         TabRow(selectedTabIndex = tab) {
             listOf("التطبيقات", "الأوامر", "الإعدادات").forEachIndexed { i, title ->
@@ -67,7 +71,7 @@ private fun Connection() {
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = {
+        if (Build.VERSION.SDK_INT >= 30) OutlinedButton(onClick = {
             if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             else startPairing()
         }) { Text("اقتران (أول مرة)") }

@@ -1,10 +1,12 @@
 package com.example.adbtool
 
 import android.content.Context
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import java.util.Timer
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.schedule
 
 data class Result(val code: Int, val output: String)
@@ -21,12 +23,22 @@ object Shell {
         try {
             val adb = AdbManager.get(context)
             adb.disconnect()
-            check(adb.connectTls(context, 10_000)) { "رفض الجهاز الاتصال" }
+            val ok = if (Build.VERSION.SDK_INT >= 30) {
+                adb.isThrowOnUnauthorised = true
+                adb.connectTls(context, 10_000)
+            } else {
+                // Before Android 11: adbd over TCP, enabled once per boot with "adb tcpip 5555".
+                // Not throwing lets the phone show its "Allow USB debugging?" prompt.
+                adb.isThrowOnUnauthorised = false
+                adb.setTimeout(60, TimeUnit.SECONDS)
+                adb.connect("127.0.0.1", 5555)
+            }
+            check(ok) { "رفض الجهاز الاتصال أو انتهت المهلة" }
             manager = adb
             ready.value = true
             status.value = "متصل"
         } catch (e: Exception) {
-            status.value = "تعذّر الاتصال. تأكد من الاقتران وتفعيل التصحيح اللاسلكي (${e.message})"
+            status.value = "تعذّر الاتصال (${e.message}). تأكد من خطوات التشغيل"
         }
     }
 
