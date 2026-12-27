@@ -1,0 +1,242 @@
+package com.example.adbtool
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.provider.Settings
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private enum class State(val label: String) { ENABLED("مفعّل"), DISABLED("معطّل"), REMOVED("محذوف") }
+private enum class Filter(val label: String) { ALL("الكل"), USER("المستخدم"), SYSTEM("النظام"), OFF("المعطّلة والمحذوفة") }
+private data class App(val id: String, val name: String, val system: Boolean, val state: State)
+private data class Action(
+    val label: String, val command: List<String>, val undo: List<String>? = null,
+    val warning: String? = null
+)
+
+/** Packages that must stay on, including the current launcher and keyboard. */
+private fun protectedPackages(context: Context): Set<String> {
+    val home = context.packageManager.resolveActivity(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY
+    )?.activityInfo?.packageName
+    val keyboard = Settings.Secure.getString(
+        context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD
+    )?.substringBefore('/')
+    return setOfNotNull(
+        "android", "com.android.systemui", "com.android.settings", "com.android.shell",
+        "com.android.phone", "com.android.providers.settings", "com.google.android.gms",
+        "com.android.packageinstaller", "com.google.android.packageinstaller",
+        "com.google.android.permissioncontroller", context.packageName, home, keyboard
+    )
+}
+
+private suspend fun packages(vararg flags: String): Set<String>? {
+    val result = Shell.run("pm", "list", "packages", *flags, "--user", "0")
+    if (!result.succeeded()) return null
+    return result.output.lines().filter { it.startsWith("package:") }
+        .map { it.removePrefix("package:").trim() }.toSet()
+}
+
+private suspend fun loadApps(context: Context): List<App>? {
+    val all = packages("-u") ?: return null
+    val installed = packages() ?: return null
+    val disabled = packages("-d") ?: return null
+    val system = packages("-s", "-u") ?: return null
+    return withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        all.map { id ->
+            val name = runCatching {
+                pm.getApplicationInfo(id, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+                    .loadLabel(pm).toString()
+            }.getOrDefault(id)
+            val state = when {
+                id !in installed -> State.REMOVED
+                id in disabled -> State.DISABLED
+                else -> State.ENABLED
+            }
+            App(id, name, id in system, state)
+        }.sortedBy { it.name.lowercase() }
+    }
+}
+
+@Composable
+private fun AppIcon(id: String) {
+    val context = LocalContext.current
+    val icon by produceState<Bitmap?>(null, id) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val drawable = context.packageManager.getApplicationIcon(id)
+                Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also {
+                    drawable.setBounds(0, 0, 96, 96)
+                    drawable.draw(Canvas(it))
+                }
+            }.getOrNull()
+        }
+    }
+    Box(Modifier.size(40.dp)) { icon?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) } }
+}
+
+private fun disable(id: String) = Action(
+    "تعطيل", listOf("pm", "disable-user", "--user", "0", id), listOf("pm", "enable", "--user", "0", id)
+)
+
+private fun actions(app: App): List<Action> {
+    val id = app.id
+    if (app.state == State.REMOVED) return listOf(
+        Action("استعادة", listOf("cmd", "package", "install-existing", "--user", "0", id),
+            listOf("pm", "uninstall", "-k", "--user", "0", id))
+    )
+    return buildList {
+        if (app.state == State.ENABLED) add(disable(id))
+        else add(Action("تفعيل", listOf("pm", "enable", "--user", "0", id),
+            listOf("pm", "disable-user", "--user", "0", id)))
+        add(Action("إيقاف إجباري", listOf("am", "force-stop", id)))
+        add(Action("مسح البيانات", listOf("pm", "clear", id),
+            warning = "سيُحذف كل ما في التطبيق من حسابات وملفات، ولا يمكن التراجع."))
+        if (android.os.Build.VERSION.SDK_INT >= 24 && app.system) add(
+            Action("حذف", listOf("pm", "uninstall", "-k", "--user", "0", id),
+                listOf("cmd", "package", "install-existing", "--user", "0", id),
+                "حذف تطبيق نظام قد يعطّل بعض وظائف الهاتف.")
+        )
+    }
+}
+
+@Composable
+fun Apps() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val ready by Shell.ready.collectAsState()
+    val protected = remember { protectedPackages(context) }
+    var apps by remember { mutableStateOf(emptyList<App>()) }
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(Filter.ALL) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf<App?>(null) }
+    var pending by remember { mutableStateOf<Pair<String, List<Pair<App, Action>>>?>(null) }
+
+    suspend fun refresh() {
+        busy = true
+        val loaded = loadApps(context)
+        if (loaded == null) message = "تعذّر تحميل القائمة" else apps = loaded
+        busy = false
+    }
+    LaunchedEffect(ready) { if (ready) refresh() }
+
+    fun execute(work: List<Pair<App, Action>>) {
+        busy = true
+        scope.launch {
+            var failed = 0
+            var last = ""
+            work.forEach { (app, action) ->
+                val result = Shell.run(*action.command.toTypedArray())
+                if (!result.succeeded()) failed++
+                else action.undo?.let {
+                    History.add(context, Change("${action.label} ${app.name}", it))
+                }
+                last = result.output
+            }
+            message = if (work.size == 1) last.ifBlank { if (failed == 0) "تم" else "فشل" }
+            else "نجح ${work.size - failed}، وفشل $failed"
+            selected = emptySet()
+            refresh()
+        }
+    }
+
+    val shown = apps.filter {
+        (it.name.contains(query, true) || it.id.contains(query, true)) && when (filter) {
+            Filter.ALL -> true
+            Filter.USER -> !it.system
+            Filter.SYSTEM -> it.system
+            Filter.OFF -> it.state != State.ENABLED
+        }
+    }
+
+    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("بحث") })
+    Row(Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Filter.values().forEach {
+            FilterChip(filter == it, { filter = it; selected = emptySet() }, { Text(it.label) })
+        }
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    Text("${shown.size} تطبيق  $message", style = MaterialTheme.typography.bodySmall)
+    if (selected.isNotEmpty()) Button(enabled = ready && !busy, onClick = {
+        val work = apps.filter { it.id in selected }.map { it to disable(it.id) }
+        pending = "تعطيل ${work.size} تطبيق؟" to work
+    }) { Text("تعطيل المحدد (${selected.size})") }
+
+    LazyColumn {
+        items(shown, key = { it.id }) { app ->
+            val editable = app.id !in protected
+            Row(Modifier.fillMaxWidth().clickable(enabled = editable) { opened = app }
+                .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(app.id)
+                Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                    Text(app.name)
+                    Text(app.id, style = MaterialTheme.typography.bodySmall)
+                    Text(app.state.label + (if (app.system) " · نظام" else "") +
+                        (if (editable) "" else " · محمي"), style = MaterialTheme.typography.labelSmall)
+                }
+                if (editable && app.state == State.ENABLED) Checkbox(app.id in selected, { checked ->
+                    selected = if (checked) selected + app.id else selected - app.id
+                })
+            }
+            HorizontalDivider()
+        }
+    }
+
+    opened?.let { app ->
+        AlertDialog(
+            onDismissRequest = { opened = null },
+            title = { Text(app.name) },
+            text = {
+                Column {
+                    actions(app).forEach { action ->
+                        TextButton(enabled = ready && !busy, onClick = {
+                            opened = null
+                            if (action.label == "إيقاف إجباري") execute(listOf(app to action))
+                            else pending = "${action.label} ${app.name}؟" to listOf(app to action)
+                        }) { Text(action.label) }
+                    }
+                    context.packageManager.getLaunchIntentForPackage(app.id)?.let { intent ->
+                        TextButton({ opened = null; context.startActivity(intent) }) { Text("فتح") }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ opened = null }) { Text("إغلاق") } }
+        )
+    }
+
+    pending?.let { (title, work) ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(title) },
+            text = {
+                Text(work.firstNotNullOfOrNull { it.second.warning }
+                    ?: "قد تتأثر بعض وظائف الهاتف. يمكن التراجع من تبويب السجل.")
+            },
+            confirmButton = { TextButton({ pending = null; execute(work) }) { Text("تأكيد") } },
+            dismissButton = { TextButton({ pending = null }) { Text("إلغاء") } }
+        )
+    }
+}
