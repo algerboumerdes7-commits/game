@@ -158,7 +158,7 @@ private fun Apps() {
                         }) { Text("استعادة") }
                     }
                     // Only system apps can be restored after "uninstall for user 0".
-                    if (app.system && app.state != State.REMOVED) TextButton({
+                    if (Build.VERSION.SDK_INT >= 24 && app.system && app.state != State.REMOVED) TextButton({
                         ask("حذف", "pm", "uninstall", "-k", "--user", "0", app.name)
                     }) { Text("حذف") }
                 }
