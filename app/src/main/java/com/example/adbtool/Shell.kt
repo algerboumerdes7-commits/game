@@ -37,12 +37,20 @@ object Shell {
             manager = adb
             ready.value = true
             status.value = "متصل"
+            prefs(context).edit().putBoolean("auto", true).apply()
         } catch (e: Exception) {
             status.value = "تعذّر الاتصال (${e.message}). تأكد من خطوات التشغيل"
         }
     }
 
-    suspend fun disconnect() = withContext(Dispatchers.IO) {
+    private fun prefs(context: Context) = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+
+    suspend fun autoConnect(context: Context) {
+        if (!ready.value && prefs(context).getBoolean("auto", false)) connect(context)
+    }
+
+    suspend fun disconnect(context: Context) = withContext(Dispatchers.IO) {
+        prefs(context).edit().putBoolean("auto", false).apply()
         runCatching { manager?.disconnect() }
         ready.value = false
         status.value = "غير متصل"

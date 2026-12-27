@@ -98,6 +98,13 @@ private fun AppIcon(id: String) {
     Box(Modifier.size(40.dp)) { icon?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) } }
 }
 
+private fun details(context: Context, id: String): String = runCatching {
+    val info = context.packageManager.getPackageInfo(id, 0)
+    val app = info.applicationInfo!!
+    val bytes = (listOf(app.sourceDir) + app.splitSourceDirs.orEmpty()).sumOf { java.io.File(it).length() }
+    "$id\nالإصدار: ${info.versionName ?: "-"}\nحجم APK: ${bytes / 1_048_576} MB\nيستهدف API ${app.targetSdkVersion}"
+}.getOrDefault(id)
+
 private fun disable(id: String) = Action(
     "تعطيل", listOf("pm", "disable-user", "--user", "0", id), listOf("pm", "enable", "--user", "0", id)
 )
@@ -191,6 +198,38 @@ fun Apps() {
         }
     }
 
+    val export = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) scope.launch {
+            message = withContext(Dispatchers.IO) {
+                runCatching {
+                    val ids = apps.filter { it.state != State.ENABLED }.map { it.id }
+                    context.contentResolver.openOutputStream(uri)!!.bufferedWriter().use {
+                        it.write(ids.joinToString("\n"))
+                    }
+                    "تم تصدير ${ids.size}"
+                }.getOrElse { "فشل التصدير: ${it.message}" }
+            }
+        }
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val ids = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)!!.bufferedReader().use { reader ->
+                        reader.readLines().map { it.trim() }.toSet()
+                    }
+                }.getOrDefault(emptySet())
+            }
+            // Only installed, enabled and unprotected apps from the file are touched.
+            val work = apps.filter { it.id in ids && it.id !in protected && it.state == State.ENABLED }
+                .map { it to disable(it.id) }
+            if (work.isEmpty()) message = "لا يوجد في الملف ما يمكن تعطيله"
+            else pending = "تعطيل ${work.size} تطبيق من الملف؟" to work
+        }
+    }
+
     val shown = apps.filter {
         (it.name.contains(query, true) || it.id.contains(query, true)) && when (filter) {
             Filter.ALL -> true
@@ -207,8 +246,15 @@ fun Apps() {
             FilterChip(filter == it, { filter = it; selected = emptySet() }, { Text(it.label) })
         }
     }
-    OutlinedButton(enabled = ready && !busy, onClick = { pick.launch(arrayOf("*/*")) }) {
-        Text("تثبيت APK")
+    Row(Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(enabled = ready && !busy, onClick = { pick.launch(arrayOf("*/*")) }) {
+            Text("تثبيت APK")
+        }
+        OutlinedButton(enabled = apps.isNotEmpty() && !busy,
+            onClick = { export.launch("disabled-apps.txt") }) { Text("تصدير المعطّلة") }
+        OutlinedButton(enabled = ready && apps.isNotEmpty() && !busy,
+            onClick = { import.launch(arrayOf("text/*")) }) { Text("استيراد وتعطيل") }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     Text("${shown.size} تطبيق  $message", style = MaterialTheme.typography.bodySmall)
@@ -243,6 +289,7 @@ fun Apps() {
             title = { Text(app.name) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(details(context, app.id), style = MaterialTheme.typography.bodySmall)
                     actions(app).forEach { action ->
                         TextButton(enabled = ready && !busy, onClick = {
                             opened = null

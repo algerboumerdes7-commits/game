@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
 fun Home() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val status by Shell.status.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { Shell.autoConnect(context.applicationContext) }
     val pages = listOf(
         "التطبيقات" to Icons.AutoMirrored.Filled.List, "الأوامر" to Icons.Filled.Build,
         "الإعدادات" to Icons.Filled.Settings, "السجل" to Icons.Filled.Refresh
@@ -94,7 +96,7 @@ private fun Connection() {
         Button(onClick = { scope.launch { Shell.connect(context.applicationContext) } }) {
             Text("اتصال")
         }
-        TextButton(onClick = { scope.launch { Shell.disconnect() } }) { Text("قطع") }
+        TextButton(onClick = { scope.launch { Shell.disconnect(context.applicationContext) } }) { Text("قطع") }
     }
 }
 

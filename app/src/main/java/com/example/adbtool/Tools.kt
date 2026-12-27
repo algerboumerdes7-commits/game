@@ -1,5 +1,6 @@
 package com.example.adbtool
 
+import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +29,13 @@ fun Console() {
     var command by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("commands", Context.MODE_PRIVATE) }
+    var saved by remember { mutableStateOf(prefs.getStringSet("saved", null).orEmpty().toSet()) }
+    fun store(commands: Set<String>) {
+        saved = commands
+        prefs.edit().putStringSet("saved", commands).apply()
+    }
 
     OutlinedTextField(command, { command = it }, Modifier.fillMaxWidth(),
         label = { Text("أمر shell (بدون adb shell)") })
@@ -35,6 +43,13 @@ fun Console() {
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         presets.forEach { (name, value) -> AssistChip({ command = value }, { Text(name) }) }
     }
+    if (saved.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        saved.sorted().forEach { SuggestionChip({ command = it }, { Text(it.take(30)) }) }
+    }
+    if (command.isNotBlank()) TextButton({
+        store(if (command in saved) saved - command else saved + command)
+    }) { Text(if (command in saved) "إزالة من المحفوظة" else "حفظ الأمر") }
     Button(enabled = !busy && command.isNotBlank(), onClick = {
         busy = true
         scope.launch {
