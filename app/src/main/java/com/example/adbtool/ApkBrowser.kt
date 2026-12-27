@@ -42,7 +42,8 @@ private suspend fun findAll(): List<Node> = Shell.script(
     .sortedBy { it.label.lowercase() }
 
 /** Lets the shell user copy the file where the app can read it, then installs it. */
-suspend fun installPath(context: Context, path: String): String {
+suspend fun installPath(context: Context, path: String, stageChanged: (String) -> Unit): String {
+    stageChanged("نسخ الملف من الهاتف…")
     val folder = File(context.externalCacheDir ?: return "لا يوجد تخزين متاح", "picked")
     val copy = File(folder, if (path.lowercase().endsWith(".apks")) "picked.apks" else "picked.apk")
     val result = Shell.script(
@@ -51,7 +52,7 @@ suspend fun installPath(context: Context, path: String): String {
     )
     return try {
         if (!result.succeeded()) "تعذّرت قراءة الملف: ${result.output.takeLast(200)}"
-        else installApks(context, listOf(Uri.fromFile(copy)))
+        else installApks(context, listOf(Uri.fromFile(copy)), stageChanged)
     } finally {
         folder.deleteRecursively()
     }

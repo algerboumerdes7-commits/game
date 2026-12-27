@@ -236,7 +236,7 @@ fun Apps() {
         if (uris.isNotEmpty()) scope.launch {
             busy = true
             message = "جارٍ التثبيت…"
-            val outcome = installApks(context, uris)
+            val outcome = installApks(context, uris) { message = it }
             refresh()
             message = outcome
         }
@@ -283,7 +283,7 @@ fun Apps() {
             busy = true
             message = "جارٍ التثبيت…"
             scope.launch {
-                val outcome = installPath(context, path)
+                val outcome = installPath(context, path) { message = it }
                 refresh()
                 message = outcome
             }

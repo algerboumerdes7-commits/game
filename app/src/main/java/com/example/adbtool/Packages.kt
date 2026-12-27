@@ -61,13 +61,16 @@ suspend fun extractApk(context: Context, packageName: String, target: Uri): Stri
 internal fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
 
 /** Installs one APK, several split APKs, or a .apks/.zip archive of splits. */
-suspend fun installApks(context: Context, sources: List<Uri>): String = withContext(Dispatchers.IO) {
+suspend fun installApks(
+    context: Context, sources: List<Uri>, stageChanged: (String) -> Unit = {}
+): String = withContext(Dispatchers.IO) {
     // The shell user can read the app's external folder, but not its private one.
     val folder = File(context.externalCacheDir ?: return@withContext "لا يوجد تخزين متاح", "install")
     try {
         folder.deleteRecursively()
         folder.mkdirs()
         var count = 0
+        stageChanged("1/3 قراءة الملف…")
         fun next() = File(folder, "${count++}.apk")
         sources.forEach { uri ->
             val name = context.contentResolver.query(uri, null, null, null, null)?.use {
@@ -94,9 +97,11 @@ suspend fun installApks(context: Context, sources: List<Uri>): String = withCont
             files.joinToString(" && ") {
                 "pm install-write -S ${it.length()} \$S ${it.name} $stage/${it.name}"
             } + " && pm install-commit \$S"
-        val result = Shell.script(
-            "rm -rf $stage; mkdir -p $stage && $copies && $install; rm -rf $stage", 300_000
-        )
+        stageChanged("2/3 نسخ الملف…")
+        val staged = Shell.script("rm -rf $stage; mkdir -p $stage && $copies", 180_000)
+        if (!staged.succeeded()) return@withContext "تعذّر النسخ: ${staged.output.takeLast(300)}"
+        stageChanged("3/3 التثبيت… انظر إلى الشاشة فقد يطلب الهاتف موافقتك (المهلة 3 دقائق)")
+        val result = Shell.script("$install; R=\$?; rm -rf $stage; (exit \$R)", 180_000)
         if (result.output.contains("Success") && result.succeeded()) "تم التثبيت"
         else "فشل التثبيت: ${result.output.takeLast(300)}"
     } catch (e: Exception) {
