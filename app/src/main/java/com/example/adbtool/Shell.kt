@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Timer
 import java.util.concurrent.TimeUnit
@@ -45,7 +47,9 @@ object Shell {
 
     private fun prefs(context: Context) = context.getSharedPreferences("app", Context.MODE_PRIVATE)
 
-    suspend fun autoConnect(context: Context) {
+    private val autoLock = Mutex()
+
+    suspend fun autoConnect(context: Context) = autoLock.withLock {
         if (!ready.value && prefs(context).getBoolean("auto", false)) connect(context)
     }
 

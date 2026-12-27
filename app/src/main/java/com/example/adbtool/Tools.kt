@@ -90,6 +90,7 @@ fun Tweaks() {
     var message by remember { mutableStateOf("") }
 
     Column(Modifier.verticalScroll(rememberScrollState())) {
+        AccessSection()
         Text(message)
         tweaks.forEach { tweak ->
             Text(tweak.title, Modifier.padding(top = 12.dp))

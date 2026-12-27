@@ -11,11 +11,12 @@ android {
         applicationId = "com.example.adbtool"
         minSdk = 23
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8"
+        versionCode = 9
+        versionName = "0.9"
     }
     buildFeatures {
         compose = true
+        aidl = true
         buildConfig = true
     }
     compileOptions {
