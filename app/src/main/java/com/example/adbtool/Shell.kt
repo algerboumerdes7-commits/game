@@ -19,6 +19,26 @@ object Shell {
     val status = MutableStateFlow("غير متصل")
     val ready = MutableStateFlow(false)
 
+    // Before Android 11 every app shares the same adbd TCP port, and an idle connection of ours
+    // was seen to stall another ADB client. So the connection is only held while it is in use.
+    private val shared = Build.VERSION.SDK_INT < 30
+    private val link = Any()
+    private val releaser = Timer(true)
+    private var release: java.util.TimerTask? = null
+    private var active = 0
+
+    private fun acquire(adb: AdbManager) = synchronized(link) {
+        active++
+        release?.cancel()
+        if (shared && !adb.isConnected) check(adb.connect("127.0.0.1", 5555)) { "تعذّرت إعادة الاتصال" }
+    }
+
+    private fun done(adb: AdbManager) = synchronized(link) {
+        if (--active == 0 && shared) release = releaser.schedule(3_000) {
+            synchronized(link) { if (active == 0) runCatching { adb.disconnect() } }
+        }
+    }
+
     suspend fun connect(context: Context) = withContext(Dispatchers.IO) {
         Audit.init(context)
         status.value = "جارٍ الاتصال…"
@@ -38,6 +58,8 @@ object Shell {
             }
             check(ok) { "رفض الجهاز الاتصال أو انتهت المهلة" }
             manager = adb
+            acquire(adb)
+            done(adb)
             ready.value = true
             status.value = "متصل"
             prefs(context).edit().putBoolean("auto", true).apply()
@@ -57,6 +79,7 @@ object Shell {
     suspend fun disconnect(context: Context) = withContext(Dispatchers.IO) {
         prefs(context).edit().putBoolean("auto", false).apply()
         runCatching { manager?.disconnect() }
+        manager = null
         ready.value = false
         status.value = "غير متصل"
     }
@@ -72,6 +95,7 @@ object Shell {
     private suspend fun execute(command: String, limit: Long): Result = withContext(Dispatchers.IO) {
         val adb = manager ?: return@withContext Result(-1, "غير متصل")
         try {
+            acquire(adb)
             val stream = adb.openStream("shell:(\n$command\n) 2>&1; echo; echo $MARK\$?")
             val timer = Timer()
             timer.schedule(limit) { runCatching { stream.close() } }
@@ -102,6 +126,8 @@ object Shell {
             ready.value = false
             status.value = "انقطع الاتصال"
             Result(-1, e.message ?: "خطأ")
+        } finally {
+            done(adb)
         }
     }
 }
