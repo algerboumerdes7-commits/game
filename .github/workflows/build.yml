@@ -5,6 +5,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Fixed location, so the cache step below finds the debug signing key.
+      ANDROID_USER_HOME: /home/runner/.android
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
