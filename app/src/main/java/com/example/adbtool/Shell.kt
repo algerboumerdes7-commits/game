@@ -1,59 +1,79 @@
 package com.example.adbtool
 
-import android.content.ComponentName
-import android.content.ServiceConnection
-import android.content.pm.PackageManager
-import android.os.IBinder
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
-import rikka.shizuku.Shizuku
+import java.util.Timer
+import kotlin.concurrent.schedule
 
 data class Result(val code: Int, val output: String)
 
 object Shell {
-    private const val REQUEST = 1
-    private var service: IShellService? = null
-    val status = MutableStateFlow("شغّل Shizuku ثم اضغط «اتصال»")
+    private const val MARK = "__EXIT__"
+    private var manager: AdbManager? = null
+    val status = MutableStateFlow("غير متصل")
     val ready = MutableStateFlow(false)
 
-    private val args = Shizuku.UserServiceArgs(
-        ComponentName(BuildConfig.APPLICATION_ID, ShellService::class.java.name)
-    ).daemon(false).processNameSuffix("shell").version(BuildConfig.VERSION_CODE)
-
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            service = IShellService.Stub.asInterface(binder)
+    suspend fun connect(context: Context) = withContext(Dispatchers.IO) {
+        status.value = "جارٍ الاتصال…"
+        ready.value = false
+        try {
+            val adb = AdbManager.get(context)
+            adb.disconnect()
+            check(adb.connectTls(context, 10_000)) { "رفض الجهاز الاتصال" }
+            manager = adb
             ready.value = true
             status.value = "متصل"
+        } catch (e: Exception) {
+            status.value = "تعذّر الاتصال. تأكد من الاقتران وتفعيل التصحيح اللاسلكي (${e.message})"
         }
+    }
 
-        override fun onServiceDisconnected(name: ComponentName) {
-            service = null
+    suspend fun disconnect() = withContext(Dispatchers.IO) {
+        runCatching { manager?.disconnect() }
+        ready.value = false
+        status.value = "غير متصل"
+    }
+
+    /** Runs one command, quoting every argument. */
+    suspend fun run(vararg command: String): Result =
+        script(command.joinToString(" ") { "'" + it.replace("'", "'\\''") + "'" })
+
+    /** Runs a shell line as typed, with a 20 second limit. */
+    suspend fun script(command: String): Result = withContext(Dispatchers.IO) {
+        val adb = manager ?: return@withContext Result(-1, "غير متصل")
+        try {
+            val stream = adb.openStream("shell:(\n$command\n) 2>&1; echo; echo $MARK\$?")
+            val timer = Timer()
+            timer.schedule(20_000) { runCatching { stream.close() } }
+            val bytes = java.io.ByteArrayOutputStream()
+            try {
+                val buffer = ByteArray(8192)
+                val input = stream.openInputStream()
+                while (true) {
+                    val n = input.read(buffer, 0, buffer.size)
+                    if (n < 0) break
+                    bytes.write(buffer, 0, n)
+                    check(bytes.size() < 1_000_000) { "المخرجات أكبر من الحد" }
+                }
+            } catch (_: java.io.IOException) {
+                // The stream closed; the exit marker tells us whether the command finished.
+            } finally {
+                timer.cancel()
+                runCatching { stream.close() }
+            }
+            val text = bytes.toString("UTF-8")
+            val at = text.lastIndexOf(MARK)
+            if (at < 0) Result(-1, "$text\nانتهت المهلة أو انقطع الاتصال")
+            else Result(
+                text.substring(at + MARK.length).trim().toIntOrNull() ?: -1,
+                text.substring(0, at).trim()
+            )
+        } catch (e: Exception) {
             ready.value = false
             status.value = "انقطع الاتصال"
+            Result(-1, e.message ?: "خطأ")
         }
-    }
-
-    fun connect() {
-        when {
-            !Shizuku.pingBinder() -> status.value = "Shizuku غير مشغّل"
-            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED ->
-                Shizuku.requestPermission(REQUEST)
-            else -> Shizuku.bindUserService(args, connection)
-        }
-    }
-
-    val permissionListener = Shizuku.OnRequestPermissionResultListener { _, result ->
-        if (result == PackageManager.PERMISSION_GRANTED) connect()
-        else status.value = "رُفض الإذن"
-    }
-
-    suspend fun run(vararg command: String): Result = withContext(Dispatchers.IO) {
-        val current = service ?: return@withContext Result(-1, "غير متصل")
-        runCatching {
-            val raw = current.exec(arrayOf(*command))
-            Result(raw.substringBefore('\n').toInt(), raw.substringAfter('\n').trim())
-        }.getOrElse { Result(-1, it.message ?: "خطأ") }
     }
 }

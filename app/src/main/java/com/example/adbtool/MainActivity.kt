@@ -1,6 +1,13 @@
 package com.example.adbtool
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -15,18 +22,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Shizuku.addRequestPermissionResultListener(Shell.permissionListener)
         setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) { Home() } } }
-    }
-
-    override fun onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(Shell.permissionListener)
-        super.onDestroy()
     }
 }
 
@@ -35,10 +35,8 @@ fun Home() {
     var tab by remember { mutableIntStateOf(0) }
     val status by Shell.status.collectAsState()
     Column(Modifier.safeDrawingPadding().padding(horizontal = 12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { Shell.connect() }) { Text("اتصال") }
-            Text(status, Modifier.padding(top = 12.dp))
-        }
+        Connection()
+        Text(status)
         TabRow(selectedTabIndex = tab) {
             listOf("التطبيقات", "الأوامر", "الإعدادات").forEachIndexed { i, title ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
@@ -52,6 +50,34 @@ fun Home() {
     }
 }
 
+@Composable
+private fun Connection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    fun startPairing() {
+        context.startForegroundService(Intent(context, PairingService::class.java))
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+    }
+    val permission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startPairing()
+        else Shell.status.value = "الاقتران يحتاج إذن الإشعارات"
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = {
+            if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else startPairing()
+        }) { Text("اقتران (أول مرة)") }
+        Button(onClick = { scope.launch { Shell.connect(context.applicationContext) } }) {
+            Text("اتصال")
+        }
+        TextButton(onClick = { scope.launch { Shell.disconnect() } }) { Text("قطع") }
+    }
+}
+
 private enum class State { ENABLED, DISABLED, REMOVED }
 private data class App(val name: String, val system: Boolean, val state: State)
 
@@ -59,7 +85,7 @@ private data class App(val name: String, val system: Boolean, val state: State)
 private val protectedPackages = setOf(
     "android", "com.android.systemui", "com.android.settings", "com.android.shell",
     "com.android.phone", "com.android.providers.settings",
-    "com.google.android.gms", "moe.shizuku.privileged.api", BuildConfig.APPLICATION_ID
+    "com.google.android.gms", BuildConfig.APPLICATION_ID
 )
 
 private suspend fun packages(vararg flags: String): Set<String>? {
@@ -168,7 +194,7 @@ private fun Console() {
     Button(enabled = !busy && command.isNotBlank(), onClick = {
         busy = true
         scope.launch {
-            val result = Shell.run("sh", "-c", command)
+            val result = Shell.script(command)
             output = "[${result.code}]\n${result.output}"
             busy = false
         }
