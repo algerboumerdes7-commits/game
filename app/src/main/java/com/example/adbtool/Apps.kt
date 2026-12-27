@@ -28,8 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class State(val label: String) { ENABLED("مفعّل"), DISABLED("معطّل"), REMOVED("محذوف") }
-private enum class Filter(val label: String) { ALL("الكل"), BLOATWARE("زائدة"), USER("المستخدم"), SYSTEM("النظام"), OFF("المعطّلة والمحذوفة") }
+private enum class State(val label: String) { ENABLED("مفعّل"), DISABLED("معطّل"), HIDDEN("مخفي"), REMOVED("محذوف") }
+private enum class Filter(val label: String) { ALL("الكل"), BLOATWARE("زائدة"), USER("المستخدم"), SYSTEM("النظام"), OFF("المعطّلة والمخفية والمحذوفة") }
 private data class App(val id: String, val name: String, val system: Boolean, val state: State)
 private data class Action(
     val label: String, val command: List<String>, val undo: List<String>? = null,
@@ -59,11 +59,23 @@ private suspend fun packages(vararg flags: String): Set<String>? {
         .map { it.removePrefix("package:").trim() }.toSet()
 }
 
+private suspend fun hiddenPackages(): Set<String> {
+    val result = Shell.script("dumpsys package packages | grep -E '^  Package \\[|User 0:'")
+    var current = ""
+    return buildSet {
+        result.output.lines().forEach { line ->
+            if (line.startsWith("  Package [")) current = line.substringAfter('[').substringBefore(']')
+            else if (line.contains("hidden=true")) add(current)
+        }
+    }
+}
+
 private suspend fun loadApps(context: Context): List<App>? {
     val all = packages("-u") ?: return null
     val installed = packages() ?: return null
     val disabled = packages("-d") ?: return null
     val system = packages("-s", "-u") ?: return null
+    val hidden = hiddenPackages()
     return withContext(Dispatchers.IO) {
         val pm = context.packageManager
         all.map { id ->
@@ -72,6 +84,7 @@ private suspend fun loadApps(context: Context): List<App>? {
                     .loadLabel(pm).toString()
             }.getOrDefault(id)
             val state = when {
+                id in hidden -> State.HIDDEN
                 id !in installed -> State.REMOVED
                 id in disabled -> State.DISABLED
                 else -> State.ENABLED
@@ -113,6 +126,8 @@ private fun disable(id: String) = Action(
 
 private fun actions(app: App): List<Action> {
     val id = app.id
+    fun hide(value: Boolean) = listOf("pm", if (value) "hide" else "unhide", "--user", "0", id)
+    if (app.state == State.HIDDEN) return listOf(Action("إظهار", hide(false), hide(true)))
     if (app.state == State.REMOVED) return listOf(
         Action("استعادة", listOf("cmd", "package", "install-existing", "--user", "0", id),
             listOf("pm", "uninstall", "-k", "--user", "0", id))
@@ -121,6 +136,8 @@ private fun actions(app: App): List<Action> {
         if (app.state == State.ENABLED) add(disable(id))
         else add(Action("تفعيل", listOf("pm", "enable", "--user", "0", id),
             listOf("pm", "disable-user", "--user", "0", id)))
+        add(Action("إخفاء", hide(true), hide(false),
+            "سيختفي التطبيق ولن يعمل حتى تُظهره من هنا."))
         add(Action("إيقاف إجباري", listOf("am", "force-stop", id)))
         val sdk = android.os.Build.VERSION.SDK_INT
         if (sdk >= 28) {
@@ -193,12 +210,19 @@ fun Apps() {
             var last = ""
             work.forEach { (app, action) ->
                 val result = Shell.run(*action.command.toTypedArray())
-                if (!result.succeeded()) failed++
+                val wanted = when (action.command.getOrNull(1)) {
+                    "hide" -> "new hidden state: true"
+                    "unhide" -> "new hidden state: false"
+                    else -> null
+                }
+                if (!result.succeeded() || (wanted != null && wanted !in result.output)) failed++
                 else action.undo?.let {
                     History.add(context, Change("${action.label} ${app.name}", it))
                 }
                 last = result.output
             }
+            if ("SecurityException" in last) last = "الهاتف يمنع هذا الإجراء. " +
+                (if (work.any { it.second.label == "تعطيل" }) "جرّب «إخفاء». " else "") + last
             message = if (work.size == 1) last.ifBlank { if (failed == 0) "تم" else "فشل" }
             else "نجح ${work.size - failed}، وفشل $failed"
             selected = emptySet()
@@ -333,7 +357,7 @@ fun Apps() {
                             else pending = "${action.label} ${app.name}؟" to listOf(app to action)
                         }) { Text(action.label) }
                     }
-                    if (app.state != State.REMOVED) {
+                    if (app.state != State.REMOVED && app.state != State.HIDDEN) {
                         TextButton(enabled = ready, onClick = {
                             opened = null
                             permissions = runtimePermissions(context, app.id)
