@@ -10,6 +10,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,7 +29,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) { Home() } } }
+        enableEdgeToEdge()
+        setContent { AppTheme { Home() } }
     }
 }
 
@@ -31,23 +38,34 @@ class MainActivity : ComponentActivity() {
 fun Home() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val status by Shell.status.collectAsState()
-    Column(Modifier.safeDrawingPadding().padding(horizontal = 12.dp)) {
-        Connection()
-        if (Build.VERSION.SDK_INT < 30) Text(
-            "من الحاسوب بعد كل إعادة تشغيل: adb tcpip 5555 ثم اضغط «اتصال»",
-            style = MaterialTheme.typography.bodySmall
-        )
-        Text(status)
-        TabRow(selectedTabIndex = tab) {
-            listOf("التطبيقات", "الأوامر", "الإعدادات", "السجل").forEachIndexed { i, title ->
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
+    val pages = listOf(
+        "التطبيقات" to Icons.AutoMirrored.Filled.List, "الأوامر" to Icons.Filled.Build,
+        "الإعدادات" to Icons.Filled.Settings, "السجل" to Icons.Filled.Refresh
+    )
+    Scaffold(bottomBar = {
+        NavigationBar {
+            pages.forEachIndexed { i, (title, icon) ->
+                NavigationBarItem(tab == i, { tab = i }, { Icon(icon, null) }, label = { Text(title) })
             }
         }
-        when (tab) {
-            0 -> Apps()
-            1 -> Console()
-            2 -> Tweaks()
-            else -> Changes()
+    }) { insets ->
+        Column(Modifier.padding(insets).padding(horizontal = 12.dp)) {
+            Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(status, style = MaterialTheme.typography.titleSmall)
+                    Connection()
+                    if (Build.VERSION.SDK_INT < 30) Text(
+                        "من الحاسوب بعد كل إعادة تشغيل: adb tcpip 5555 ثم اضغط «اتصال»",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            when (tab) {
+                0 -> Apps()
+                1 -> Console()
+                2 -> Tweaks()
+                else -> Changes()
+            }
         }
     }
 }

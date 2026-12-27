@@ -52,13 +52,13 @@ object Shell {
     suspend fun run(vararg command: String): Result =
         script(command.joinToString(" ") { "'" + it.replace("'", "'\\''") + "'" })
 
-    /** Runs a shell line as typed, with a 20 second limit. */
-    suspend fun script(command: String): Result = withContext(Dispatchers.IO) {
+    /** Runs a shell line as typed, with a time limit. */
+    suspend fun script(command: String, limit: Long = 20_000): Result = withContext(Dispatchers.IO) {
         val adb = manager ?: return@withContext Result(-1, "غير متصل")
         try {
             val stream = adb.openStream("shell:(\n$command\n) 2>&1; echo; echo $MARK\$?")
             val timer = Timer()
-            timer.schedule(20_000) { runCatching { stream.close() } }
+            timer.schedule(limit) { runCatching { stream.close() } }
             val bytes = java.io.ByteArrayOutputStream()
             try {
                 val buffer = ByteArray(8192)

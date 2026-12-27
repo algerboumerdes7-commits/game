@@ -13,9 +13,10 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
         android:label="ADB Tool"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/AppWindow">
         <activity
             android:name=".MainActivity"
             android:configChanges="fontScale|orientation|screenSize|uiMode"

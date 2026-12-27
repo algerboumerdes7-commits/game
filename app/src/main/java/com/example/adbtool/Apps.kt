@@ -6,7 +6,11 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -134,6 +138,19 @@ fun Apps() {
     var opened by remember { mutableStateOf<App?>(null) }
     var pending by remember { mutableStateOf<Pair<String, List<Pair<App, Action>>>?>(null) }
 
+    var permissionsOf by remember { mutableStateOf<App?>(null) }
+    var permissions by remember { mutableStateOf(emptyList<Permission>()) }
+    var extracting by rememberSaveable { mutableStateOf("") }
+    val save = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            message = extractApk(context, extracting, uri)
+            busy = false
+        }
+    }
+
     suspend fun refresh() {
         busy = true
         val loaded = loadApps(context)
@@ -162,6 +179,18 @@ fun Apps() {
         }
     }
 
+    val pick = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            busy = true
+            message = "جارٍ التثبيت…"
+            val outcome = installApks(context, uris)
+            refresh()
+            message = outcome
+        }
+    }
+
     val shown = apps.filter {
         (it.name.contains(query, true) || it.id.contains(query, true)) && when (filter) {
             Filter.ALL -> true
@@ -177,6 +206,9 @@ fun Apps() {
         Filter.values().forEach {
             FilterChip(filter == it, { filter = it; selected = emptySet() }, { Text(it.label) })
         }
+    }
+    OutlinedButton(enabled = ready && !busy, onClick = { pick.launch(arrayOf("*/*")) }) {
+        Text("تثبيت APK")
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     Text("${shown.size} تطبيق  $message", style = MaterialTheme.typography.bodySmall)
@@ -210,7 +242,7 @@ fun Apps() {
             onDismissRequest = { opened = null },
             title = { Text(app.name) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     actions(app).forEach { action ->
                         TextButton(enabled = ready && !busy, onClick = {
                             opened = null
@@ -218,12 +250,62 @@ fun Apps() {
                             else pending = "${action.label} ${app.name}؟" to listOf(app to action)
                         }) { Text(action.label) }
                     }
+                    if (app.state != State.REMOVED) {
+                        TextButton(enabled = ready, onClick = {
+                            opened = null
+                            permissions = runtimePermissions(context, app.id)
+                            permissionsOf = app
+                        }) { Text("الأذونات") }
+                        TextButton({
+                            opened = null
+                            extracting = app.id
+                            save.launch(apkFileName(context, app.id))
+                        }) { Text("استخراج APK") }
+                    }
                     context.packageManager.getLaunchIntentForPackage(app.id)?.let { intent ->
                         TextButton({ opened = null; context.startActivity(intent) }) { Text("فتح") }
                     }
                 }
             },
             confirmButton = { TextButton({ opened = null }) { Text("إغلاق") } }
+        )
+    }
+
+    permissionsOf?.let { app ->
+        AlertDialog(
+            onDismissRequest = { permissionsOf = null },
+            title = { Text("أذونات ${app.name}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (permissions.isEmpty()) Text("لا توجد أذونات يمكن تغييرها")
+                    else Text(message, style = MaterialTheme.typography.bodySmall)
+                    permissions.forEach { permission ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(permission.label)
+                                Text(permission.id.substringAfterLast('.'),
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            Switch(permission.granted, enabled = ready && !busy, onCheckedChange = { grant ->
+                                busy = true
+                                scope.launch {
+                                    val verb = if (grant) "grant" else "revoke"
+                                    val reverse = if (grant) "revoke" else "grant"
+                                    val result = Shell.run("pm", verb, app.id, permission.id)
+                                    if (result.succeeded()) History.add(context, Change(
+                                        "${if (grant) "منح" else "سحب"} ${permission.label}: ${app.name}",
+                                        listOf("pm", reverse, app.id, permission.id)
+                                    ))
+                                    message = if (result.succeeded()) "تم" else "فشل: ${result.output.take(200)}"
+                                    permissions = runtimePermissions(context, app.id)
+                                    busy = false
+                                }
+                            })
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ permissionsOf = null }) { Text("إغلاق") } }
         )
     }
 
