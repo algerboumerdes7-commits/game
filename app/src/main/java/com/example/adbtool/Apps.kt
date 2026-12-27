@@ -275,6 +275,22 @@ fun Apps() {
         }
     }
 
+    var browsing by remember { mutableStateOf(false) }
+    if (browsing) ApkBrowser(
+        onDismiss = { browsing = false },
+        onPick = { path ->
+            browsing = false
+            busy = true
+            message = "جارٍ التثبيت…"
+            scope.launch {
+                val outcome = installPath(context, path)
+                refresh()
+                message = outcome
+            }
+        },
+        onSystemPicker = { browsing = false; pick.launch(arrayOf("*/*")) }
+    )
+
     val shown = apps.filter {
         (it.name.contains(query, true) || it.id.contains(query, true)) && when (filter) {
             Filter.ALL -> true
@@ -294,7 +310,7 @@ fun Apps() {
     }
     Row(Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(enabled = ready && !busy, onClick = { pick.launch(arrayOf("*/*")) }) {
+        OutlinedButton(enabled = ready && !busy, onClick = { browsing = true }) {
             Text("تثبيت APK")
         }
         OutlinedButton(enabled = apps.isNotEmpty() && !busy,

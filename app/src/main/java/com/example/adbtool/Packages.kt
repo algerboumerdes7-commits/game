@@ -58,7 +58,7 @@ suspend fun extractApk(context: Context, packageName: String, target: Uri): Stri
         }.getOrElse { "فشل الاستخراج: ${it.message}" }
     }
 
-private fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
+internal fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
 
 /** Installs one APK, several split APKs, or a .apks/.zip archive of splits. */
 suspend fun installApks(context: Context, sources: List<Uri>): String = withContext(Dispatchers.IO) {
@@ -73,7 +73,7 @@ suspend fun installApks(context: Context, sources: List<Uri>): String = withCont
             val name = context.contentResolver.query(uri, null, null, null, null)?.use {
                 val column = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (column >= 0 && it.moveToFirst()) it.getString(column) else null
-            }.orEmpty().lowercase()
+            }.orEmpty().ifEmpty { uri.lastPathSegment.orEmpty() }.lowercase()
             context.contentResolver.openInputStream(uri)!!.use { input ->
                 if (name.endsWith(".apks") || name.endsWith(".zip")) {
                     val zip = ZipInputStream(input)
