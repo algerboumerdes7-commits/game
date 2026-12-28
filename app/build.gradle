@@ -2,5 +2,5 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.example.smarthome'
     compileSdk 34
-    defaultConfig { applicationId 'com.example.smarthome'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+    defaultConfig { applicationId 'com.example.smarthome'; minSdk 23; targetSdk 34; versionCode 1; versionName '1.0' }
 }

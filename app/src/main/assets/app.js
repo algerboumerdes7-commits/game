@@ -1,7 +1,9 @@
 'use strict';
+// older WebViews lack replaceChildren
+if(!Element.prototype.replaceChildren)Element.prototype.replaceChildren=function(...n){while(this.firstChild)this.removeChild(this.firstChild);this.append(...n)};
 const $=id=>document.getElementById(id);
 const h=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
-const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 const OUT=[5,13,14,16,17,18,19,21,22,23,25,26,27,32,33].map(n=>'D'+n);
 const PWM=OUT.map(c=>'P'+c.slice(1));
@@ -108,14 +110,14 @@ function body(i){
   case 'switch':{const t=h('button',{className:'tg'},h('i'),h('span'));t.onclick=()=>output(i.ch,on()?0:1);
    updaters.push(()=>{t.classList.toggle('on',on());t.lastChild.textContent=on()?'ON':'OFF'});b.append(t);break}
   case 'push':{const t=h('button',{className:'push',textContent:'اضغط'});t.onpointerdown=()=>output(i.ch,1);t.onpointerup=t.onpointercancel=t.onpointerleave=()=>{if(outputs[i.ch])output(i.ch,0)};b.append(t);break}
-  case 'slider':{const r=h('input',{type:'range',min:i.min,max:i.max}),n=h('span');r.oninput=()=>n.textContent=r.value;r.onchange=()=>output(i.ch,+r.value);updaters.push(()=>{if(document.activeElement!==r)r.value=val(i.ch)??i.min;n.textContent=r.value});b.append(r,n);break}
+  case 'slider':{const r=h('input',{type:'range',min:i.min,max:i.max}),n=h('span');r.oninput=()=>n.textContent=r.value;r.onchange=()=>output(i.ch,+r.value);updaters.push(()=>{if(document.activeElement!==r)r.value=val(i.ch)===null?i.min:val(i.ch);n.textContent=r.value});b.append(r,n);break}
   case 'fan':[['إيقاف',0],['منخفض',33],['متوسط',66],['عالٍ',100]].forEach(([n,p])=>{const v=Math.round(p*2.55),t=h('button',{className:'lv'},h('span',{textContent:n}),h('span',{textContent:p}));t.onclick=()=>output(i.ch,v);updaters.push(()=>t.classList.toggle('on',val(i.ch)===v));b.append(t)});break;
   case 'gauge':return arc(i,false);
   case 'knob':return arc(i,true);
   case 'bar':{const n=h('div',{className:'big'}),t=h('div'),f=h('div');t.style.cssText='flex:1;width:16px;border-radius:9px;background:#ffffff20;display:flex;align-items:flex-end';f.style.cssText='width:100%;border-radius:9px;background:var(--c);box-shadow:0 0 12px var(--c)';t.append(f);updaters.push(()=>{const v=val(i.ch);f.style.height=Math.max(0,Math.min(100,(v-i.min)/(i.max-i.min||1)*100))+'%';n.textContent=fmt(v)+i.unit});b.append(t,n);break}
   case 'value':{const n=h('div',{className:'big'});updaters.push(()=>n.textContent=fmt(val(i.ch))+' '+i.unit);b.append(n);break}
   case 'led':{const l=h('div',{className:'led'});updaters.push(()=>l.classList.toggle('on',on()));b.append(l);break}
-  case 'alarm':{const n=h('div',{className:'big',textContent:`> ${i.limit} ${i.unit}`});updaters.push(()=>{const r=val(i.ch)!==null&&val(i.ch)>i.limit;b.parentElement?.classList.toggle('ringing',r);if(r&&!b.dataset.r)navigator.vibrate?.(400);b.dataset.r=r?'1':''});b.append(n);break}
+  case 'alarm':{const n=h('div',{className:'big',textContent:`> ${i.limit} ${i.unit}`});updaters.push(()=>{const r=val(i.ch)!==null&&val(i.ch)>i.limit;if(b.parentElement)b.parentElement.classList.toggle('ringing',r);if(r&&!b.dataset.r)if(navigator.vibrate)navigator.vibrate(400);b.dataset.r=r?'1':''});b.append(n);break}
   case 'data':{const t=h('button',{textContent:'عرض السجل ‹'});t.onclick=()=>showData(i);b.append(t);break}
   case 'chart':{let range=36e5;const cv=h('canvas'),bar=h('div',{className:'rg'});
    [['5m',3e5],['15m',9e5],['1h',36e5],['6h',216e5],['24h',864e5]].forEach(([n,r])=>{const t=h('button',{textContent:n,className:r===range?'on':''});t.onclick=()=>{range=r;[...bar.children].forEach(c=>c.classList.toggle('on',c===t));refresh()};bar.append(t)});
@@ -131,7 +133,7 @@ function fit(){const s=Math.min(innerWidth/1200,1.6),st=$('stage');st.style.tran
 function render(){
  updaters=[];const st=$('stage');st.className=editing?'editing':'';
  st.replaceChildren(...[...items].sort((a,b)=>(b.type==='panel')-(a.type==='panel')).map(i=>{
-  const e=h('div',{className:`w ${i.type}`});const place=()=>Object.assign(e.style,{left:i.x+'px',top:i.y+'px',width:i.w+'px',height:i.h+'px'});place();e.style.setProperty('--c',i.color);
+  const e=h('div',{className:`w ${i.type}`});const place=()=>Object.assign(e.style,{left:i.x+'px',top:i.y+'px',width:i.w+'px',height:i.h+'px'});place();e.style.setProperty('--c',i.color);e.style.setProperty('--bd',i.color+'73');e.style.setProperty('--tint',i.color+'1a');e.style.setProperty('--glow',i.color+'2e');
   const title=h('div',{className:'t',textContent:i.name});
   if(i.type==='switch'&&i.h<110){const b=body(i);b.style.flex='0';e.classList.add('switch');e.style.alignItems='center';e.append(title,b)}
   else e.append(title,...(['panel','label'].includes(i.type)?[]:[body(i)]));
