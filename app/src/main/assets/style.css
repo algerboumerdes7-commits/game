@@ -39,4 +39,5 @@ dialog>button{margin:4px}
 dialog label{display:flex;justify-content:space-between;margin:8px 0;align-items:center}
 dialog label>span{margin-left:10px}
 .pal{display:flex;flex-wrap:wrap;max-width:560px}.pal button{width:23%;margin:1%}
+textarea{width:100%;font:12px monospace;color:#e8eefc;background:#101a33;border:1px solid #2a3a66;border-radius:9px;-webkit-user-select:text;user-select:text}
 table{width:100%;border-collapse:collapse;text-align:center}td,th{border-bottom:1px solid #2a3a66;padding:4px 12px}

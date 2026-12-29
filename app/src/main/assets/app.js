@@ -6,6 +6,7 @@ function _slicedToArray(e, i) { return _iterableToArrayLimit(e, i) || _unsupport
 function _nonIterableRest() { throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); }
 function _iterableToArrayLimit(r, l) { var t = null == r ? null : "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (Array.isArray(r) && (null == t || t === ("undefined" != typeof Symbol && [][Symbol.iterator]) || t === []["@@iterator"])) return r; if (null != t) { var e, n, i, a, o = [], u = !0, f = !1; try { if (i = (t = t.call(r)).next, 0 === l) { if (Object(t) !== t) return; u = !1; } else for (; !(u = (e = i.call(t)).done) && (o.push(e.value), o.length !== l); u = !0); } catch (r) { f = !0, n = r; } finally { try { if (!u && null != (a = t.return) && (a = a.call(t), Object(a) !== a)) return; } finally { if (f) throw n; } } return o; } }
 function _callSpread(a, e, l) { return a.apply(e, l); }
+function _createForOfIteratorHelper(e, t) { var _n4 = "undefined" != typeof Symbol && e[Symbol.iterator] || e["@@iterator"]; if (!_n4) { if (Array.isArray(e) || (_n4 = _unsupportedIterableToArray(e)) || t && e && "number" == typeof e.length) { _n4 && (e = _n4); var o = 0, F = function F() {}; return { s: F, n: function n() { return o >= e.length ? { done: !0 } : { done: !1, value: e[o++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var a, i, u = !0; return { s: function s() { _n4 = _n4.call(e); }, n: function n() { u = !0; var r = _n4.next(); return r.done ? { done: !0 } : { value: r.value, done: u = !1 }; }, e: function e(r) { a = !0, i = r; }, f: function f() { try { if (!u) { var r = _n4.return; if (null != r && (r = r.call(_n4), Object(r) !== r)) throw TypeError("iterator result is not an object"); } } finally { if (a) throw i; } } }; }
 function ownKeys(e, r) { var t = Object.keys(e); if (Object.getOwnPropertySymbols) { var o = Object.getOwnPropertySymbols(e); r && (o = o.filter(function (r) { return Object.getOwnPropertyDescriptor(e, r).enumerable; })), t.push.apply(t, o); } return t; }
 function _objectSpread(r) { for (var t = 1; t < arguments.length; t++) { var o = null != arguments[t] ? arguments[t] : {}; t % 2 ? ownKeys(Object(o), !0).forEach(function (t) { _defineProperty(r, t, o[t]); }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(r, Object.getOwnPropertyDescriptors(o)) : ownKeys(Object(o)).forEach(function (e) { Object.defineProperty(r, e, Object.getOwnPropertyDescriptor(o, e)); }); } return r; }
 function _defineProperty(r, t, o) { return (t = _toPropertyKey(t)) in r ? Object.defineProperty(r, t, { value: o, enumerable: !0, configurable: !0, writable: !0 }) : r[t] = o, r; }
@@ -19,6 +20,8 @@ function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length)
 var $ = function $(id) {
   return document.getElementById(id);
 };
+// true in designer.html (layout editor in the browser), false inside the Android app
+var DESIGNER = !!window.DESIGNER;
 var h = function h(tag) {
   var props = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {};
   var e = Object.assign(document.createElement(tag), props);
@@ -154,9 +157,58 @@ function preset() {
     w: 230
   })];
 }
-var items = store.get('layout', null) || preset(),
-  editing = false,
-  demo = store.get('demo', true),
+
+/* a layout comes from the network or a pasted code, so check every field */
+function clean(list) {
+  if (!Array.isArray(list) || list.length > 100) return null;
+  var out = [];
+  var _iterator = _createForOfIteratorHelper(list),
+    _step;
+  try {
+    for (_iterator.s(); !(_step = _iterator.n()).done;) {
+      var x = _step.value;
+      if (!x || !Object.prototype.hasOwnProperty.call(TYPES, x.type)) return null;
+      var i = mk(x.type, 0, 0);
+      for (var _i = 0, _arr = ['id', 'x', 'y', 'w', 'h', 'min', 'max', 'limit']; _i < _arr.length; _i++) {
+        var k = _arr[_i];
+        if (typeof x[k] === 'number' && isFinite(x[k])) i[k] = x[k];
+      }
+      for (var _i2 = 0, _arr2 = ['ch', 'name', 'unit', 'on', 'off']; _i2 < _arr2.length; _i2++) {
+        var _k = _arr2[_i2];
+        if (typeof x[_k] === 'string') i[_k] = x[_k].slice(0, 60);
+      }
+      if (/^#[0-9a-fA-F]{6}$/.test(x.color)) i.color = x.color;
+      i.active = x.active === true;
+      out.push(i);
+    }
+  } catch (err) {
+    _iterator.e(err);
+  } finally {
+    _iterator.f();
+  }
+  return out;
+}
+var toCode = function toCode() {
+  return 'SH1:' + btoa(unescape(encodeURIComponent(JSON.stringify(items))));
+};
+function fromCode(code) {
+  try {
+    var t = code.replace(/\s+/g, '');
+    if (t.slice(0, 4) !== 'SH1:') return null;
+    return clean(JSON.parse(decodeURIComponent(escape(atob(t.slice(4))))));
+  } catch (e) {
+    return null;
+  }
+}
+function apply(list) {
+  items = list;
+  saveLayout();
+  render();
+  subscribe();
+}
+var items = clean(store.get('layout', null)) || preset(),
+  editing = DESIGNER,
+  demo = DESIGNER || store.get('demo', true),
   ws = null,
   retry;
 var values = {},
@@ -263,11 +315,21 @@ function connect() {
   }
   ws.onopen = function () {
     status('متصل', true);
+    send('GET_LAYOUT');
     subscribe();
     for (var k in outputs) send(k + '=' + outputs[k]);
   };
   ws.onmessage = function (e) {
-    var m = String(e.data).match(/^(\w+)=(-?[\d.]+)$/);
+    var text = String(e.data);
+    if (text.slice(0, 7) === 'LAYOUT=') {
+      var list = null;
+      try {
+        list = clean(JSON.parse(text.slice(7)));
+      } catch (err) {}
+      if (list) apply(list);
+      return;
+    }
+    var m = text.match(/^(\w+)=(-?[\d.]+)$/);
     if (m) receive(m[1], +m[2]);
   };
   ws.onclose = function () {
@@ -278,6 +340,7 @@ function connect() {
   };
 }
 function output(ch, v) {
+  if (DESIGNER) return;
   outputs[ch] = v;
   store.set('outputs', outputs);
   send(ch + '=' + v);
@@ -387,8 +450,8 @@ function drawChart(cv, i, range) {
     g.stroke();
     g.fillText(Math.round(v), 4, Y(v) + 4);
   }
-  for (var _k = 0; _k <= 4; _k++) {
-    var t = now - range + range * _k / 4;
+  for (var _k2 = 0; _k2 <= 4; _k2++) {
+    var t = now - range + range * _k2 / 4;
     g.fillText(new Date(t).toLocaleTimeString('en-GB').slice(0, 5), Math.min(X(t), W - 32), H - 4);
   }
   if (!data.length) return;
@@ -608,10 +671,10 @@ function body(i) {
       }
     case 'list':
       var _loop = function _loop() {
-        var _arr$_i = _slicedToArray(_arr[_i], 3),
-          n = _arr$_i[0],
-          c = _arr$_i[1],
-          u = _arr$_i[2];
+        var _arr3$_i = _slicedToArray(_arr3[_i3], 3),
+          n = _arr3$_i[0],
+          c = _arr3$_i[1],
+          u = _arr3$_i[2];
         var v = h('b');
         updaters.push(function () {
           return v.textContent = fmt(val(c)) + ' ' + u;
@@ -622,7 +685,7 @@ function body(i) {
           textContent: n
         }), v));
       };
-      for (var _i = 0, _arr = [['الرطوبة', 'HUM', '%'], ['الحرارة', 'TEMP', '°C']]; _i < _arr.length; _i++) {
+      for (var _i3 = 0, _arr3 = [['الرطوبة', 'HUM', '%'], ['الحرارة', 'TEMP', '°C']]; _i3 < _arr3.length; _i3++) {
         _loop();
       }
       break;
@@ -633,7 +696,7 @@ function body(i) {
           return _t4.textContent = i.active ? "".concat(i.on, " \u2190 ").concat(i.off) : 'غير مفعّلة';
         };
         _t4.onclick = function () {
-          return props(i);
+          if (DESIGNER) props(i);
         };
         show();
         b.append(_t4);
@@ -813,13 +876,7 @@ function props(i) {
     textContent: t[0]
   })].concat(rows, [ok, del]));
 }
-$('edit').onclick = function () {
-  editing = !editing;
-  $('edit').textContent = editing ? '✔ تشغيل' : '✎ تصميم';
-  $('add').hidden = !editing;
-  render();
-};
-$('add').onclick = function () {
+if (DESIGNER) $('add').onclick = function () {
   return open_(h('h3', {
     textContent: 'اختر عنصراً'
   }), _callSpread(h, void 0, ['div', {
@@ -839,62 +896,158 @@ $('add').onclick = function () {
     return b;
   })))));
 };
-$('menu').onclick = function () {
-  var ip = h('input', {
-      value: store.get('ip', '192.168.4.1'),
-      dir: 'ltr'
+var ipInput = function ipInput() {
+  return h('input', {
+    value: store.get('ip', '192.168.4.1'),
+    dir: 'ltr'
+  });
+};
+function codeBox() {
+  var box = h('textarea', {
+      rows: 5,
+      dir: 'ltr',
+      placeholder: 'SH1:...'
     }),
+    note = h('div'),
+    ok = h('button', {
+      textContent: 'تطبيق الرمز'
+    });
+  ok.onclick = function () {
+    var list = fromCode(box.value);
+    if (!list) {
+      note.textContent = 'الرمز غير صحيح أو ناقص';
+      return;
+    }
+    $('dlg').close();
+    apply(list);
+  };
+  return [box, ok, note];
+}
+/* ---------- app settings ---------- */
+function appMenu() {
+  var ip = ipInput(),
     d = h('input', {
       type: 'checkbox',
       checked: demo
-    });
-  var ok = h('button', {
+    }),
+    ok = h('button', {
       textContent: 'حفظ واتصال'
-    }),
-    reset = h('button', {
-      textContent: 'استرجاع التصميم الأصلي'
-    }),
-    clear = h('button', {
-      textContent: 'لوحة فارغة'
     });
   ok.onclick = function () {
     store.set('ip', ip.value.trim());
     store.set('demo', d.checked);
     location.reload();
   };
-  reset.onclick = function () {
-    if (reset.dataset.sure) {
-      items = preset();
-      saveLayout();
-      $('dlg').close();
-      render();
-    } else {
-      reset.dataset.sure = 1;
-      reset.textContent = 'اضغط ثانية للتأكيد';
+  _callSpread(open_, void 0, [h('h3', {
+    textContent: 'الإعدادات'
+  }), field('عنوان ESP32', ip), field('وضع تجريبي (قيم وهمية)', d), ok, h('h3', {
+    textContent: 'تصميم برمز نصي'
+  })].concat(_toConsumableArray(codeBox())));
+}
+/* ---------- designer actions ---------- */
+function sendToBoard() {
+  var ip = ipInput(),
+    note = h('div'),
+    ok = h('button', {
+      textContent: 'إرسال'
+    });
+  ok.onclick = function () {
+    var msg = 'LAYOUT=' + JSON.stringify(items);
+    if (new Blob([msg]).size > 14000) {
+      note.textContent = 'التصميم كبير جداً. احذف بعض العناصر';
+      return;
     }
-  };
-  clear.onclick = function () {
-    if (clear.dataset.sure) {
-      items = [];
-      saveLayout();
-      $('dlg').close();
-      render();
-    } else {
-      clear.dataset.sure = 1;
-      clear.textContent = 'اضغط ثانية للتأكيد';
+    store.set('ip', ip.value.trim());
+    note.textContent = 'جارٍ الإرسال…';
+    ok.disabled = true;
+    var sock, timer;
+    var done = function done(text) {
+      clearTimeout(timer);
+      ok.disabled = false;
+      note.textContent = text;
+      if (sock) {
+        sock.onerror = sock.onmessage = null;
+        sock.close();
+      }
+    };
+    try {
+      sock = new WebSocket('ws://' + ip.value.trim() + ':81/');
+    } catch (e) {
+      done('عنوان غير صحيح');
+      return;
     }
+    timer = setTimeout(function () {
+      return done('لم ترد اللوحة. تأكد من اتصالك بشبكتها ومن رفع الكود الجديد إليها');
+    }, 6000);
+    sock.onopen = function () {
+      return sock.send(msg);
+    };
+    sock.onerror = function () {
+      return done('تعذر الاتصال باللوحة');
+    };
+    sock.onmessage = function (e) {
+      if (e.data === 'SAVED') done('✔ حُفظ التصميم في اللوحة');else if (e.data === 'SAVEFAIL') done('لم تستطع اللوحة حفظ التصميم');
+    };
   };
   open_(h('h3', {
-    textContent: 'الإعدادات'
-  }), field('عنوان ESP32', ip), field('وضع تجريبي (قيم وهمية)', d), ok, reset, clear);
-};
+    textContent: 'إرسال إلى اللوحة'
+  }), field('عنوان ESP32', ip), ok, note);
+}
+function showCode() {
+  var box = h('textarea', {
+      rows: 6,
+      dir: 'ltr',
+      readOnly: true,
+      value: toCode()
+    }),
+    note = h('div'),
+    copy = h('button', {
+      textContent: 'نسخ الرمز'
+    });
+  copy.onclick = function () {
+    box.select();
+    note.textContent = document.execCommand('copy') ? 'تم النسخ' : 'انسخ النص المحدد يدوياً';
+  };
+  open_(h('h3', {
+    textContent: 'رمز التصميم (الصقه في التطبيق)'
+  }), box, copy, note);
+}
+function designerMenu() {
+  var confirmed = function confirmed(label, list) {
+    var b = h('button', {
+      textContent: label
+    });
+    b.onclick = function () {
+      if (!b.dataset.sure) {
+        b.dataset.sure = 1;
+        b.textContent = 'اضغط ثانية للتأكيد';
+        return;
+      }
+      $('dlg').close();
+      apply(list());
+    };
+    return b;
+  };
+  _callSpread(open_, void 0, [h('h3', {
+    textContent: 'خيارات'
+  }), confirmed('استرجاع التصميم الأصلي', preset), confirmed('لوحة فارغة', function () {
+    return [];
+  }), h('h3', {
+    textContent: 'فتح تصميم من رمز'
+  })].concat(_toConsumableArray(codeBox())));
+}
+$('menu').onclick = DESIGNER ? designerMenu : appMenu;
+if (DESIGNER) {
+  $('send').onclick = sendToBoard;
+  $('code').onclick = showCode;
+}
 /* ---------- clock, schedule, demo ---------- */
 var lastSched = {};
 function tick() {
   var now = new Date().toLocaleTimeString('en-GB').slice(0, 5);
   $('clock').textContent = now;
   items.filter(function (i) {
-    return i.type === 'schedule' && i.active && i.on !== i.off;
+    return !DESIGNER && i.type === 'schedule' && i.active && i.on !== i.off;
   }).forEach(function (i) {
     var want = (i.on < i.off ? now >= i.on && now < i.off : now >= i.on || now < i.off) ? 1 : 0;
     var key = i.ch + i.on + i.off;
@@ -925,7 +1078,7 @@ if (demo) {
   });
 }
 render();
-connect();
+if (!DESIGNER) connect();else status('معاينة', true);
 tick();
 setInterval(tick, 1000);
 })();

@@ -1,5 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
+// true in designer.html (layout editor in the browser), false inside the Android app
+const DESIGNER=!!window.DESIGNER;
 const h=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
@@ -40,7 +42,27 @@ function preset(){return[
  mk('switch',250,650,{name:'الإنارة الخارجية',ch:'D26',w:240,h:140,color:'#ff4d5e'}),mk('schedule',10,650,{name:'جدولة الإنارة',w:230})
 ]}
 
-let items=store.get('layout',null)||preset(),editing=false,demo=store.get('demo',true),ws=null,retry;
+/* a layout comes from the network or a pasted code, so check every field */
+function clean(list){
+ if(!Array.isArray(list)||list.length>100)return null;
+ const out=[];
+ for(const x of list){
+  if(!x||!Object.prototype.hasOwnProperty.call(TYPES,x.type))return null;
+  const i=mk(x.type,0,0);
+  for(const k of ['id','x','y','w','h','min','max','limit'])if(typeof x[k]==='number'&&isFinite(x[k]))i[k]=x[k];
+  for(const k of ['ch','name','unit','on','off'])if(typeof x[k]==='string')i[k]=x[k].slice(0,60);
+  if(/^#[0-9a-fA-F]{6}$/.test(x.color))i.color=x.color;
+  i.active=x.active===true;out.push(i);
+ }
+ return out;
+}
+const toCode=()=>'SH1:'+btoa(unescape(encodeURIComponent(JSON.stringify(items))));
+function fromCode(code){
+ try{const t=code.replace(/\s+/g,'');if(t.slice(0,4)!=='SH1:')return null;return clean(JSON.parse(decodeURIComponent(escape(atob(t.slice(4))))))}catch(e){return null}
+}
+function apply(list){items=list;saveLayout();render();subscribe()}
+
+let items=clean(store.get('layout',null))||preset(),editing=DESIGNER,demo=DESIGNER||store.get('demo',true),ws=null,retry;
 const values={},outputs=store.get('outputs',{});
 let hist=demo?{}:store.get('history',{}),lastSave=0,updaters=[];
 const saveLayout=()=>store.set('layout',items);
@@ -79,11 +101,13 @@ function connect(){
  if(demo){status('وضع تجريبي',true);return}
  status('جارٍ الاتصال…');
  try{ws=new WebSocket('ws://'+store.get('ip','192.168.4.1')+':81/')}catch(e){status('عنوان غير صحيح');return}
- ws.onopen=()=>{status('متصل',true);subscribe();for(const k in outputs)send(k+'='+outputs[k])};
- ws.onmessage=e=>{const m=String(e.data).match(/^(\w+)=(-?[\d.]+)$/);if(m)receive(m[1],+m[2])};
+ ws.onopen=()=>{status('متصل',true);send('GET_LAYOUT');subscribe();for(const k in outputs)send(k+'='+outputs[k])};
+ ws.onmessage=e=>{const text=String(e.data);
+  if(text.slice(0,7)==='LAYOUT='){let list=null;try{list=clean(JSON.parse(text.slice(7)))}catch(err){}if(list)apply(list);return}
+  const m=text.match(/^(\w+)=(-?[\d.]+)$/);if(m)receive(m[1],+m[2])};
  ws.onclose=()=>{status('غير متصل');for(const k in values)if(!(k in outputs))delete values[k];refresh();retry=setTimeout(connect,3000)};
 }
-function output(ch,v){outputs[ch]=v;store.set('outputs',outputs);send(ch+'='+v);refresh()}
+function output(ch,v){if(DESIGNER)return;outputs[ch]=v;store.set('outputs',outputs);send(ch+'='+v);refresh()}
 function receive(ch,v){
  values[ch]=v;const a=hist[ch]||(hist[ch]=[]),now=Date.now();
  if(!a.length||now-a[a.length-1][0]>=(demo?1000:30000)){a.push([now,v]);if(a.length>2880)a.shift()}
@@ -144,7 +168,7 @@ function body(i){
    [['5m',3e5],['15m',9e5],['1h',36e5],['6h',216e5],['24h',864e5]].forEach(([n,r])=>{const t=h('button',{textContent:n,className:r===range?'on':''});t.onclick=()=>{range=r;[...bar.children].forEach(c=>c.classList.toggle('on',c===t));refresh()};bar.append(t)});
    cv.style.height=Math.max(60,i.h-90)+'px';updaters.push(()=>drawChart(cv,i,range));b.append(cv,bar);break}
   case 'list':for(const [n,c,u] of [['الرطوبة','HUM','%'],['الحرارة','TEMP','°C']]){const v=h('b');updaters.push(()=>v.textContent=fmt(val(c))+' '+u);b.append(h('div',{className:'row'},h('span',{textContent:n}),v))}break;
-  case 'schedule':{const t=h('button');const show=()=>t.textContent=i.active?`${i.on} ← ${i.off}`:'غير مفعّلة';t.onclick=()=>props(i);show();b.append(t);break}
+  case 'schedule':{const t=h('button');const show=()=>t.textContent=i.active?`${i.on} ← ${i.off}`:'غير مفعّلة';t.onclick=()=>{if(DESIGNER)props(i)};show();b.append(t);break}
  }
  return b;
 }
@@ -187,25 +211,56 @@ function props(i){
  del.onclick=()=>{items=items.filter(x=>x!==i);saveLayout();$('dlg').close();render()};
  open_(h('h3',{textContent:t[0]}),...rows,ok,del);
 }
-$('edit').onclick=()=>{editing=!editing;$('edit').textContent=editing?'✔ تشغيل':'✎ تصميم';$('add').hidden=!editing;render()};
-$('add').onclick=()=>open_(h('h3',{textContent:'اختر عنصراً'}),h('div',{className:'pal'},...Object.keys(TYPES).map(k=>{const b=h('button',{textContent:TYPES[k][0]});b.onclick=()=>{const t=TYPES[k];items.push(mk(k,Math.round((1200-t[1])/20)*10,Math.round(window.pageYOffset/10)*10+20));saveLayout();$('dlg').close();subscribe();render()};return b})));
-$('menu').onclick=()=>{
- const ip=h('input',{value:store.get('ip','192.168.4.1'),dir:'ltr'}),d=h('input',{type:'checkbox',checked:demo});
- const ok=h('button',{textContent:'حفظ واتصال'}),reset=h('button',{textContent:'استرجاع التصميم الأصلي'}),clear=h('button',{textContent:'لوحة فارغة'});
+if(DESIGNER)$('add').onclick=()=>open_(h('h3',{textContent:'اختر عنصراً'}),h('div',{className:'pal'},...Object.keys(TYPES).map(k=>{const b=h('button',{textContent:TYPES[k][0]});b.onclick=()=>{const t=TYPES[k];items.push(mk(k,Math.round((1200-t[1])/20)*10,Math.round(window.pageYOffset/10)*10+20));saveLayout();$('dlg').close();subscribe();render()};return b})));
+const ipInput=()=>h('input',{value:store.get('ip','192.168.4.1'),dir:'ltr'});
+function codeBox(){
+ const box=h('textarea',{rows:5,dir:'ltr',placeholder:'SH1:...'}),note=h('div'),ok=h('button',{textContent:'تطبيق الرمز'});
+ ok.onclick=()=>{const list=fromCode(box.value);if(!list){note.textContent='الرمز غير صحيح أو ناقص';return}$('dlg').close();apply(list)};
+ return[box,ok,note];
+}
+/* ---------- app settings ---------- */
+function appMenu(){
+ const ip=ipInput(),d=h('input',{type:'checkbox',checked:demo}),ok=h('button',{textContent:'حفظ واتصال'});
  ok.onclick=()=>{store.set('ip',ip.value.trim());store.set('demo',d.checked);location.reload()};
- reset.onclick=()=>{if(reset.dataset.sure){items=preset();saveLayout();$('dlg').close();render()}else{reset.dataset.sure=1;reset.textContent='اضغط ثانية للتأكيد'}};
- clear.onclick=()=>{if(clear.dataset.sure){items=[];saveLayout();$('dlg').close();render()}else{clear.dataset.sure=1;clear.textContent='اضغط ثانية للتأكيد'}};
- open_(h('h3',{textContent:'الإعدادات'}),field('عنوان ESP32',ip),field('وضع تجريبي (قيم وهمية)',d),ok,reset,clear);
-};
+ open_(h('h3',{textContent:'الإعدادات'}),field('عنوان ESP32',ip),field('وضع تجريبي (قيم وهمية)',d),ok,h('h3',{textContent:'تصميم برمز نصي'}),...codeBox());
+}
+/* ---------- designer actions ---------- */
+function sendToBoard(){
+ const ip=ipInput(),note=h('div'),ok=h('button',{textContent:'إرسال'});
+ ok.onclick=()=>{
+  const msg='LAYOUT='+JSON.stringify(items);
+  if(new Blob([msg]).size>14000){note.textContent='التصميم كبير جداً. احذف بعض العناصر';return}
+  store.set('ip',ip.value.trim());note.textContent='جارٍ الإرسال…';ok.disabled=true;
+  let sock,timer;
+  const done=text=>{clearTimeout(timer);ok.disabled=false;note.textContent=text;if(sock){sock.onerror=sock.onmessage=null;sock.close()}};
+  try{sock=new WebSocket('ws://'+ip.value.trim()+':81/')}catch(e){done('عنوان غير صحيح');return}
+  timer=setTimeout(()=>done('لم ترد اللوحة. تأكد من اتصالك بشبكتها ومن رفع الكود الجديد إليها'),6000);
+  sock.onopen=()=>sock.send(msg);
+  sock.onerror=()=>done('تعذر الاتصال باللوحة');
+  sock.onmessage=e=>{if(e.data==='SAVED')done('✔ حُفظ التصميم في اللوحة');else if(e.data==='SAVEFAIL')done('لم تستطع اللوحة حفظ التصميم')};
+ };
+ open_(h('h3',{textContent:'إرسال إلى اللوحة'}),field('عنوان ESP32',ip),ok,note);
+}
+function showCode(){
+ const box=h('textarea',{rows:6,dir:'ltr',readOnly:true,value:toCode()}),note=h('div'),copy=h('button',{textContent:'نسخ الرمز'});
+ copy.onclick=()=>{box.select();note.textContent=document.execCommand('copy')?'تم النسخ':'انسخ النص المحدد يدوياً'};
+ open_(h('h3',{textContent:'رمز التصميم (الصقه في التطبيق)'}),box,copy,note);
+}
+function designerMenu(){
+ const confirmed=(label,list)=>{const b=h('button',{textContent:label});b.onclick=()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='اضغط ثانية للتأكيد';return}$('dlg').close();apply(list())};return b};
+ open_(h('h3',{textContent:'خيارات'}),confirmed('استرجاع التصميم الأصلي',preset),confirmed('لوحة فارغة',()=>[]),h('h3',{textContent:'فتح تصميم من رمز'}),...codeBox());
+}
+$('menu').onclick=DESIGNER?designerMenu:appMenu;
+if(DESIGNER){$('send').onclick=sendToBoard;$('code').onclick=showCode}
 /* ---------- clock, schedule, demo ---------- */
 const lastSched={};
 function tick(){
  const now=new Date().toLocaleTimeString('en-GB').slice(0,5);$('clock').textContent=now;
- items.filter(i=>i.type==='schedule'&&i.active&&i.on!==i.off).forEach(i=>{
+ items.filter(i=>!DESIGNER&&i.type==='schedule'&&i.active&&i.on!==i.off).forEach(i=>{
   const want=(i.on<i.off?now>=i.on&&now<i.off:now>=i.on||now<i.off)?1:0;
   const key=i.ch+i.on+i.off;if(lastSched[i.id]!==key+want){lastSched[i.id]=key+want;output(i.ch,want)}});
  if(demo){const t=Date.now()/8000;receive('TEMP',Math.round((23+4*Math.sin(t))*10)/10);receive('HUM',Math.round(45+12*Math.cos(t/2)));items.filter(i=>/^A\d+$/.test(i.ch)).forEach(i=>receive(i.ch,Math.round(50+40*Math.sin(t))))}
 }
 addEventListener('resize',()=>{fit();refresh()});
 if(demo){const now=Date.now();hist.TEMP=[...Array(120)].map((_,k)=>[now-(120-k)*30000,Math.round((23+4*Math.sin(k/14))*10)/10])}
-render();connect();tick();setInterval(tick,1000);
+render();if(!DESIGNER)connect();else status('معاينة',true);tick();setInterval(tick,1000);

@@ -3,6 +3,9 @@
 #include <WiFi.h>
 #include <WebSocketsServer.h>
 #include <DHT.h>
+#include <LittleFS.h>
+
+const char *LAYOUT_FILE = "/layout.json";
 
 const char *SSID = "SmartHome";
 const char *PASSWORD = "12345678";   // change this (8 characters or more)
@@ -40,8 +43,31 @@ void handle(const String &m) {
   if (key[0] == 'P') { analogWrite(pin, constrain(value, 0, 255)); }
 }
 
+// The layout is sent by designer.html and read by the app.
+void sendLayout(uint8_t client) {
+  File f = LittleFS.open(LAYOUT_FILE, "r");
+  if (!f) return;
+  String m = "LAYOUT=" + f.readString();
+  f.close();
+  ws.sendTXT(client, m);
+}
+
+void saveLayout(uint8_t client, const String &json) {
+  File f = LittleFS.open(LAYOUT_FILE, "w");
+  bool ok = f && f.print(json) == json.length();
+  if (f) f.close();
+  ws.sendTXT(client, ok ? "SAVED" : "SAVEFAIL");
+  if (!ok) return;
+  String m = "LAYOUT=" + json;
+  ws.broadcastTXT(m);              // connected phones update at once
+}
+
 void onEvent(uint8_t client, WStype_t type, uint8_t *data, size_t length) {
-  if (type == WStype_TEXT) handle(String((const char *)data));
+  if (type != WStype_TEXT) return;
+  String m((const char *)data);
+  if (m == "GET_LAYOUT") sendLayout(client);
+  else if (m.startsWith("LAYOUT=")) saveLayout(client, m.substring(7));
+  else handle(m);
 }
 
 void report(const String &key, float value) {
@@ -53,6 +79,7 @@ void setup() {
   Serial.begin(115200);
   pinMode(HUMIDIFIER_PIN, OUTPUT);
   dht.begin();
+  if (!LittleFS.begin(true)) Serial.println("LittleFS failed");
   WiFi.softAP(SSID, PASSWORD);
   Serial.println(WiFi.softAPIP());    // 192.168.4.1
   ws.begin();
