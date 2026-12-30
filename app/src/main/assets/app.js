@@ -387,6 +387,114 @@ function refresh() {
 
 /* ---------- widgets ---------- */
 var playing = {}; // camera widgets that the user started, by id
+var CAM_DEFAULTS = {
+  framesize: 'vga',
+  quality: 'med',
+  led: 0,
+  rotate: 0,
+  hmirror: 0,
+  vflip: 0,
+  brightness: 0,
+  contrast: 0,
+  saturation: 0
+};
+var camSettings = function camSettings(i) {
+  return Object.assign({}, CAM_DEFAULTS, store.get('cam_' + i.id, {}));
+};
+/* the camera takes settings on port 80 of the same address as the stream */
+var camBase = function camBase(url) {
+  var m = String(url).match(/^http:\/\/[^\/:?#]+/i);
+  return m ? m[0] : null;
+};
+function camSend(i, name, value, done) {
+  var x = new XMLHttpRequest();
+  x.timeout = 4000;
+  x.onload = function () {
+    return done(x.status === 200);
+  };
+  x.onerror = x.ontimeout = function () {
+    return done(false);
+  };
+  x.open('GET', camBase(i.url) + '/control?var=' + name + '&val=' + value);
+  x.send();
+}
+function camApply(i, done) {
+  var s = camSettings(i),
+    names = Object.keys(s).filter(function (n) {
+      return n !== 'rotate';
+    });
+  var _next = function next(k) {
+    if (k === names.length) {
+      done(true);
+      return;
+    }
+    camSend(i, names[k], s[names[k]], function (ok) {
+      return ok ? _next(k + 1) : done(false);
+    });
+  };
+  _next(0);
+}
+function camDialog(i, refreshView) {
+  var s = camSettings(i),
+    note = h('div', {
+      className: 'camwarn'
+    });
+  var change = function change(name, value) {
+    s[name] = value;
+    store.set('cam_' + i.id, s);
+    if (name === 'rotate') refreshView();else camSend(i, name, value, function (ok) {
+      return note.textContent = ok ? '' : 'لم تستجب الكاميرا. تأكد من اتصالها ومن رفع كودها الجديد';
+    });
+  };
+  var pick = function pick(label, name, options) {
+    var el = _callSpread(h, void 0, ['select', {}].concat(_toConsumableArray(options.map(function (o) {
+      return h('option', {
+        value: o[1],
+        textContent: o[0]
+      });
+    }))));
+    el.value = s[name];
+    el.onchange = function () {
+      return change(name, isNaN(el.value) ? el.value : +el.value);
+    };
+    return field(label, el);
+  };
+  var slide = function slide(label, name, min, max) {
+    var el = h('input', {
+      type: 'range',
+      min: min,
+      max: max,
+      value: s[name]
+    });
+    el.onchange = function () {
+      return change(name, +el.value);
+    };
+    return field(label, el);
+  };
+  var check = function check(label, name) {
+    var el = h('input', {
+      type: 'checkbox',
+      checked: !!s[name]
+    });
+    el.onchange = function () {
+      return change(name, el.checked ? 1 : 0);
+    };
+    return field(label, el);
+  };
+  var reset = h('button', {
+    textContent: 'الإعدادات الافتراضية'
+  });
+  reset.onclick = function () {
+    store.set('cam_' + i.id, CAM_DEFAULTS);
+    refreshView();
+    camApply(i, function () {});
+    $('dlg').close();
+    camDialog(i, refreshView);
+  };
+  open_(h('h3', {
+    textContent: 'إعدادات ' + i.name
+  }), pick('الدقة', 'framesize', [['QVGA 320×240', 'qvga'], ['VGA 640×480', 'vga'], ['SVGA 800×600', 'svga'], ['XGA 1024×768', 'xga']]), pick('جودة الصورة', 'quality', [['منخفضة (أسرع)', 'low'], ['متوسطة', 'med'], ['عالية', 'high']]), slide('الإضاءة (الفلاش)', 'led', 0, 255), pick('تدوير الصورة', 'rotate', [['0°', 0], ['90°', 90], ['180°', 180], ['270°', 270]]), check('عكس أفقي', 'hmirror'), check('عكس رأسي', 'vflip'), slide('السطوع', 'brightness', -2, 2), slide('التباين', 'contrast', -2, 2), slide('تشبع الألوان', 'saturation', -2, 2), note, reset);
+}
 /* MJPEG stream from an ESP32-CAM. The designer only shows a placeholder. */
 function camera(i, b) {
   var img = h('img', {
@@ -399,9 +507,37 @@ function camera(i, b) {
     view = h('div', {
       className: 'cam'
     }, img, note);
-  view.style.height = Math.max(60, i.h - 105) + 'px';
-  var timer;
+  var set = h('button', {
+      textContent: '⚙'
+    }),
+    shot = h('button', {
+      textContent: '📷'
+    }),
+    bar = h('div', {
+      className: 'cambar'
+    }, btn, set, shot);
+  var vw = Math.max(60, i.w - 26),
+    vh = Math.max(60, i.h - 105);
+  view.style.height = vh + 'px';
+  var rotate = function rotate() {
+    var r = camSettings(i).rotate,
+      side = r === 90 || r === 270,
+      w = side ? vh : vw,
+      ht = side ? vw : vh,
+      t = "rotate(".concat(r, "deg)");
+    Object.assign(img.style, {
+      width: w + 'px',
+      height: ht + 'px',
+      left: (vw - w) / 2 + 'px',
+      top: (vh - ht) / 2 + 'px',
+      webkitTransform: t,
+      transform: t
+    });
+  };
+  var timer,
+    run = 0;
   var stop = function stop() {
+    run++;
     clearTimeout(timer);
     img.onload = img.onerror = null;
     img.removeAttribute('src');
@@ -410,21 +546,26 @@ function camera(i, b) {
   };
   var _start = function start() {
     stop();
-    if (!/^http:\/\//i.test(i.url)) {
+    if (!camBase(i.url)) {
       note.textContent = 'العنوان يجب أن يبدأ بـ http://';
       return;
     }
+    var mine = run;
     note.textContent = 'جارٍ الاتصال بالكاميرا…';
-    img.onload = function () {
-      note.textContent = '';
-    };
-    img.onerror = function () {
-      img.style.display = 'none';
-      note.textContent = 'تعذر الاتصال. إعادة المحاولة…';
-      timer = setTimeout(_start, 3000);
-    };
-    img.style.display = '';
-    img.src = i.url + (i.url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now();
+    camApply(i, function (ok) {
+      if (mine !== run) return;
+      img.onload = function () {
+        note.textContent = ok ? '' : 'تعذر ضبط الإعدادات (حدّث كود الكاميرا)';
+      };
+      img.onerror = function () {
+        img.style.display = 'none';
+        note.textContent = 'تعذر الاتصال. إعادة المحاولة…';
+        timer = setTimeout(_start, 3000);
+      };
+      rotate();
+      img.style.display = '';
+      img.src = i.url + (i.url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now();
+    });
   };
   var show = function show() {
     btn.textContent = playing[i.id] ? '■ إيقاف' : '▶ تشغيل البث';
@@ -436,11 +577,18 @@ function camera(i, b) {
     if (playing[i.id]) _start();else stop();
     show();
   };
+  set.onclick = function () {
+    if (!DESIGNER && camBase(i.url)) camDialog(i, rotate);
+  };
+  shot.onclick = function () {
+    if (!DESIGNER && camBase(i.url) && window.Android) window.Android.savePhoto(camBase(i.url) + '/capture', camSettings(i).rotate);
+  };
   img.style.display = 'none';
+  rotate();
   show();
   if (playing[i.id]) _start();
   cameraStops.push(stop);
-  b.append(view, btn);
+  b.append(view, bar);
 }
 var cameraStops = [];
 function arc(i, setter) {

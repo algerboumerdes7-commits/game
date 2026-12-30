@@ -128,23 +128,68 @@ function refresh(){updaters.forEach(f=>f())}
 
 /* ---------- widgets ---------- */
 const playing={}; // camera widgets that the user started, by id
+const CAM_DEFAULTS={framesize:'vga',quality:'med',led:0,rotate:0,hmirror:0,vflip:0,brightness:0,contrast:0,saturation:0};
+const camSettings=i=>Object.assign({},CAM_DEFAULTS,store.get('cam_'+i.id,{}));
+/* the camera takes settings on port 80 of the same address as the stream */
+const camBase=url=>{const m=String(url).match(/^http:\/\/[^\/:?#]+/i);return m?m[0]:null};
+function camSend(i,name,value,done){
+ const x=new XMLHttpRequest();x.timeout=4000;
+ x.onload=()=>done(x.status===200);x.onerror=x.ontimeout=()=>done(false);
+ x.open('GET',camBase(i.url)+'/control?var='+name+'&val='+value);x.send();
+}
+function camApply(i,done){
+ const s=camSettings(i),names=Object.keys(s).filter(n=>n!=='rotate');
+ const next=k=>{if(k===names.length){done(true);return}camSend(i,names[k],s[names[k]],ok=>ok?next(k+1):done(false))};
+ next(0);
+}
+function camDialog(i,refreshView){
+ const s=camSettings(i),note=h('div',{className:'camwarn'});
+ const change=(name,value)=>{
+  s[name]=value;store.set('cam_'+i.id,s);
+  if(name==='rotate')refreshView();else camSend(i,name,value,ok=>note.textContent=ok?'':'لم تستجب الكاميرا. تأكد من اتصالها ومن رفع كودها الجديد');
+ };
+ const pick=(label,name,options)=>{const el=h('select',{},...options.map(o=>h('option',{value:o[1],textContent:o[0]})));el.value=s[name];el.onchange=()=>change(name,isNaN(el.value)?el.value:+el.value);return field(label,el)};
+ const slide=(label,name,min,max)=>{const el=h('input',{type:'range',min,max,value:s[name]});el.onchange=()=>change(name,+el.value);return field(label,el)};
+ const check=(label,name)=>{const el=h('input',{type:'checkbox',checked:!!s[name]});el.onchange=()=>change(name,el.checked?1:0);return field(label,el)};
+ const reset=h('button',{textContent:'الإعدادات الافتراضية'});
+ reset.onclick=()=>{store.set('cam_'+i.id,CAM_DEFAULTS);refreshView();camApply(i,()=>{});$('dlg').close();camDialog(i,refreshView)};
+ open_(h('h3',{textContent:'إعدادات '+i.name}),
+  pick('الدقة','framesize',[['QVGA 320×240','qvga'],['VGA 640×480','vga'],['SVGA 800×600','svga'],['XGA 1024×768','xga']]),
+  pick('جودة الصورة','quality',[['منخفضة (أسرع)','low'],['متوسطة','med'],['عالية','high']]),
+  slide('الإضاءة (الفلاش)','led',0,255),
+  pick('تدوير الصورة','rotate',[['0°',0],['90°',90],['180°',180],['270°',270]]),
+  check('عكس أفقي','hmirror'),check('عكس رأسي','vflip'),
+  slide('السطوع','brightness',-2,2),slide('التباين','contrast',-2,2),slide('تشبع الألوان','saturation',-2,2),
+  note,reset);
+}
 /* MJPEG stream from an ESP32-CAM. The designer only shows a placeholder. */
 function camera(i,b){
  const img=h('img',{alt:''}),note=h('div',{className:'camnote'}),btn=h('button'),view=h('div',{className:'cam'},img,note);
- view.style.height=Math.max(60,i.h-105)+'px';
- let timer;
- const stop=()=>{clearTimeout(timer);img.onload=img.onerror=null;img.removeAttribute('src');img.src='';img.style.display='none'};
+ const set=h('button',{textContent:'⚙'}),shot=h('button',{textContent:'📷'}),bar=h('div',{className:'cambar'},btn,set,shot);
+ const vw=Math.max(60,i.w-26),vh=Math.max(60,i.h-105);
+ view.style.height=vh+'px';
+ const rotate=()=>{
+  const r=camSettings(i).rotate,side=r===90||r===270,w=side?vh:vw,ht=side?vw:vh,t=`rotate(${r}deg)`;
+  Object.assign(img.style,{width:w+'px',height:ht+'px',left:(vw-w)/2+'px',top:(vh-ht)/2+'px',webkitTransform:t,transform:t});
+ };
+ let timer,run=0;
+ const stop=()=>{run++;clearTimeout(timer);img.onload=img.onerror=null;img.removeAttribute('src');img.src='';img.style.display='none'};
  const start=()=>{
-  stop();if(!/^http:\/\//i.test(i.url)){note.textContent='العنوان يجب أن يبدأ بـ http://';return}
-  note.textContent='جارٍ الاتصال بالكاميرا…';
-  img.onload=()=>{note.textContent=''};
-  img.onerror=()=>{img.style.display='none';note.textContent='تعذر الاتصال. إعادة المحاولة…';timer=setTimeout(start,3000)};
-  img.style.display='';img.src=i.url+(i.url.indexOf('?')<0?'?':'&')+'t='+Date.now();
+  stop();if(!camBase(i.url)){note.textContent='العنوان يجب أن يبدأ بـ http://';return}
+  const mine=run;note.textContent='جارٍ الاتصال بالكاميرا…';
+  camApply(i,ok=>{
+   if(mine!==run)return;
+   img.onload=()=>{note.textContent=ok?'':'تعذر ضبط الإعدادات (حدّث كود الكاميرا)'};
+   img.onerror=()=>{img.style.display='none';note.textContent='تعذر الاتصال. إعادة المحاولة…';timer=setTimeout(start,3000)};
+   rotate();img.style.display='';img.src=i.url+(i.url.indexOf('?')<0?'?':'&')+'t='+Date.now();
+  });
  };
  const show=()=>{btn.textContent=playing[i.id]?'■ إيقاف':'▶ تشغيل البث';if(!playing[i.id])note.textContent=DESIGNER?'يظهر البث داخل التطبيق':'البث متوقف'};
  btn.onclick=()=>{if(DESIGNER)return;playing[i.id]=!playing[i.id];if(playing[i.id])start();else stop();show()};
- img.style.display='none';show();if(playing[i.id])start();
- cameraStops.push(stop);b.append(view,btn);
+ set.onclick=()=>{if(!DESIGNER&&camBase(i.url))camDialog(i,rotate)};
+ shot.onclick=()=>{if(!DESIGNER&&camBase(i.url)&&window.Android)window.Android.savePhoto(camBase(i.url)+'/capture',camSettings(i).rotate)};
+ img.style.display='none';rotate();show();if(playing[i.id])start();
+ cameraStops.push(stop);b.append(view,bar);
 }
 let cameraStops=[];
 function arc(i,setter){
