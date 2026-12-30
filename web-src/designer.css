@@ -26,3 +26,6 @@ main#work{flex:1;min-height:0;overflow:auto;direction:ltr;display:flex;padding:1
 .seg select{border-radius:9px;margin:0 4px;padding:4px 6px}
 .guide{position:absolute;background:#ff3ea5;z-index:8;pointer-events:none}
 .guide.v{top:0;bottom:0;width:3px}.guide.u{left:0;right:0;height:3px}
+.geo{display:grid;grid-template-columns:1fr 1fr;grid-column-gap:14px}
+.geo input{width:80px;direction:ltr}
+dialog{max-height:92vh}

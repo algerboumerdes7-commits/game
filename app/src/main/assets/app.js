@@ -1667,6 +1667,18 @@ function props(i) {
     });
     rows.push(field('مفعّلة (تعمل والتطبيق مفتوح)', f.active));
   }
+  var geo = {};
+  var box = function box(k, label) {
+    geo[k] = h('input', {
+      type: 'number',
+      step: 1,
+      value: Math.round(i[k])
+    });
+    return field(label, geo[k]);
+  };
+  rows.push(h('div', {
+    className: 'geo'
+  }, box('w', 'العرض'), box('h', 'الارتفاع'), box('x', 'الموضع من اليسار'), box('y', 'الموضع من الأعلى')));
   var lockChk = h('input', {
     type: 'checkbox',
     checked: !!i.locked
@@ -1688,6 +1700,17 @@ function props(i) {
     i.devId = devSel.value;
     i.locked = lockChk.checked;
     for (var k in f) i[k] = f[k].type === 'checkbox' ? f[k].checked : f[k].type === 'number' ? +f[k].value : f[k].value;
+    if (!i.locked) {
+      // typed size and position, kept inside the 1200-wide design
+      var num = function num(k, min, max) {
+        var v = parseFloat(geo[k].value);
+        return Math.max(min, Math.min(max, isFinite(v) ? Math.round(v) : i[k]));
+      };
+      i.w = num('w', 100, 1200);
+      i.h = num('h', 50, 3000);
+      i.x = num('x', 0, 1200 - i.w);
+      i.y = num('y', 0, 10000);
+    }
     saveLayout();
     $('dlg').close();
     subscribe();

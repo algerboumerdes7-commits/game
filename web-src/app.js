@@ -535,10 +535,17 @@ function props(i){
  if(i.type==='camera')rows.push(input('url','عنوان البث'));
  if(i.type==='alarm')rows.push(input('limit','حد الإنذار','number'));
  if(i.type==='schedule'){rows.push(input('on','وقت التشغيل','time'),input('off','وقت الإطفاء','time'));f.active=h('input',{type:'checkbox',checked:i.active});rows.push(field('مفعّلة (تعمل والتطبيق مفتوح)',f.active))}
+ const geo={};
+ const box=(k,label)=>{geo[k]=h('input',{type:'number',step:1,value:Math.round(i[k])});return field(label,geo[k])};
+ rows.push(h('div',{className:'geo'},box('w','العرض'),box('h','الارتفاع'),box('x','الموضع من اليسار'),box('y','الموضع من الأعلى')));
  const lockChk=h('input',{type:'checkbox',checked:!!i.locked});
  rows.push(field('قفل الموضع والحجم',lockChk));
  const ok=h('button',{textContent:'حفظ'}),dup=h('button',{textContent:'تكرار'}),snapBtn=h('button',{textContent:'محاذاة للشبكة'}),del=h('button',{textContent:'حذف العنصر'});
- ok.onclick=()=>{i.devId=devSel.value;i.locked=lockChk.checked;for(const k in f)i[k]=f[k].type==='checkbox'?f[k].checked:f[k].type==='number'?+f[k].value:f[k].value;saveLayout();$('dlg').close();subscribe();render()};
+ ok.onclick=()=>{i.devId=devSel.value;i.locked=lockChk.checked;for(const k in f)i[k]=f[k].type==='checkbox'?f[k].checked:f[k].type==='number'?+f[k].value:f[k].value;if(!i.locked){ // typed size and position, kept inside the 1200-wide design
+   const num=(k,min,max)=>{const v=parseFloat(geo[k].value);return Math.max(min,Math.min(max,isFinite(v)?Math.round(v):i[k]))};
+   i.w=num('w',100,1200);i.h=num('h',50,3000);i.x=num('x',0,1200-i.w);i.y=num('y',0,10000);
+  }
+  saveLayout();$('dlg').close();subscribe();render()};
  dup.onclick=()=>{const p=curPage(),copy=Object.assign({},i,{id:Date.now()+nextId++,x:Math.min(1200-i.w,i.x+20),y:i.y+20,locked:false});p.items.push(copy);saveLayout();$('dlg').close();render()};
  snapBtn.onclick=()=>{const s=v=>Math.round(v/20)*20;i.x=s(i.x);i.y=s(i.y);i.w=Math.max(100,s(i.w));i.h=Math.max(50,s(i.h));saveLayout();$('dlg').close();render()};
  del.onclick=()=>{const p=curPage();p.items=p.items.filter(x=>x!==i);saveLayout();$('dlg').close();render()};
