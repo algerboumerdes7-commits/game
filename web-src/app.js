@@ -25,10 +25,11 @@ const TYPES={
  chart:['رسم بياني',690,310,'TEMP',IN,'#3b82f6'],
  list:['مراقبة الحديقة',480,160,'',null,'#4ade80'],
  schedule:['جدولة',240,140,'D26',OUT,'#a855f7'],
- label:['عنوان',300,50,'',null,'#e8eefc']
+ label:['عنوان',300,50,'',null,'#e8eefc'],
+ camera:['كاميرا (بث مباشر)',400,320,'',null,'#ff4d5e']
 };
 let nextId=1;
-const mk=(type,x,y,extra={})=>{const t=TYPES[type];return{id:Date.now()+nextId++,type,x,y,w:t[1],h:t[2],ch:t[3],color:t[5],name:t[0],min:0,max:type==='slider'?255:100,unit:'',limit:25,on:'18:00',off:'23:00',active:false,...extra}};
+const mk=(type,x,y,extra={})=>{const t=TYPES[type];return{id:Date.now()+nextId++,type,x,y,w:t[1],h:t[2],ch:t[3],color:t[5],name:t[0],min:0,max:type==='slider'?255:100,unit:'',limit:25,on:'18:00',off:'23:00',active:false,...(type==='camera'?{url:'http://192.168.4.50:81/stream'}:{}),...extra}};
 function preset(){return[
  mk('panel',810,10,{name:'التحكم في المنزل',h:330}),
  mk('switch',825,55,{name:'غرفة المعيشة',ch:'D23'}),mk('switch',825,145,{name:'غرفة النوم',ch:'D22'}),mk('switch',825,235,{name:'الغرفة 1',ch:'D19'}),
@@ -50,7 +51,7 @@ function clean(list){
   if(!x||!Object.prototype.hasOwnProperty.call(TYPES,x.type))return null;
   const i=mk(x.type,0,0);
   for(const k of ['id','x','y','w','h','min','max','limit'])if(typeof x[k]==='number'&&isFinite(x[k]))i[k]=x[k];
-  for(const k of ['ch','name','unit','on','off'])if(typeof x[k]==='string')i[k]=x[k].slice(0,60);
+  for(const k of ['ch','name','unit','on','off','url'])if(typeof x[k]==='string')i[k]=x[k].slice(0,k==='url'?200:60);
   if(/^#[0-9a-fA-F]{6}$/.test(x.color))i.color=x.color;
   i.active=x.active===true;out.push(i);
  }
@@ -126,6 +127,26 @@ const fmt=v=>v===null?'—':Number.isInteger(v)?String(v):v.toFixed(1);
 function refresh(){updaters.forEach(f=>f())}
 
 /* ---------- widgets ---------- */
+const playing={}; // camera widgets that the user started, by id
+/* MJPEG stream from an ESP32-CAM. The designer only shows a placeholder. */
+function camera(i,b){
+ const img=h('img',{alt:''}),note=h('div',{className:'camnote'}),btn=h('button'),view=h('div',{className:'cam'},img,note);
+ view.style.height=Math.max(60,i.h-105)+'px';
+ let timer;
+ const stop=()=>{clearTimeout(timer);img.onload=img.onerror=null;img.removeAttribute('src');img.src='';img.style.display='none'};
+ const start=()=>{
+  stop();if(!/^http:\/\//i.test(i.url)){note.textContent='العنوان يجب أن يبدأ بـ http://';return}
+  note.textContent='جارٍ الاتصال بالكاميرا…';
+  img.onload=()=>{note.textContent=''};
+  img.onerror=()=>{img.style.display='none';note.textContent='تعذر الاتصال. إعادة المحاولة…';timer=setTimeout(start,3000)};
+  img.style.display='';img.src=i.url+(i.url.indexOf('?')<0?'?':'&')+'t='+Date.now();
+ };
+ const show=()=>{btn.textContent=playing[i.id]?'■ إيقاف':'▶ تشغيل البث';if(!playing[i.id])note.textContent=DESIGNER?'يظهر البث داخل التطبيق':'البث متوقف'};
+ btn.onclick=()=>{if(DESIGNER)return;playing[i.id]=!playing[i.id];if(playing[i.id])start();else stop();show()};
+ img.style.display='none';show();if(playing[i.id])start();
+ cameraStops.push(stop);b.append(view,btn);
+}
+let cameraStops=[];
 function arc(i,setter){
  const box=h('div',{className:'body'}),NS='http://www.w3.org/2000/svg';
  const s=document.createElementNS(NS,'svg');s.setAttribute('viewBox','0 0 200 200');
@@ -159,6 +180,7 @@ function showData(i){
 function body(i){
  const b=h('div',{className:'body'}),on=()=>val(i.ch)>0;
  switch(i.type){
+  case 'camera':camera(i,b);break;
   case 'switch':{const t=h('button',{className:'tg'},h('i'),h('span'));t.onclick=()=>output(i.ch,on()?0:1);
    updaters.push(()=>{t.classList.toggle('on',on());t.lastChild.textContent=on()?'ON':'OFF'});b.append(t);break}
   case 'push':{const t=h('button',{className:'push',textContent:'اضغط'});t.style.height=Math.max(36,i.h-55)+'px';gesture(t,()=>{output(i.ch,1)},()=>{},()=>{if(outputs[i.ch])output(i.ch,0)});b.append(t);break}
@@ -212,7 +234,7 @@ function addItem(type){
 }
 function setView(v){view=v;zoom=null;$('screen').scrollTop=0;fit();refresh()}
 function render(){
- updaters=[];const st=$('stage');st.className=editing?'editing':'';
+ cameraStops.forEach(f=>f());cameraStops=[];updaters=[];const st=$('stage');st.className=editing?'editing':'';
  st.replaceChildren(...[...items].sort((a,b)=>(b.type==='panel')-(a.type==='panel')).map(i=>{
   const e=h('div',{className:`w ${i.type} ${paint(i.color)}`});const place=()=>Object.assign(e.style,{left:i.x+'px',top:i.y+'px',width:i.w+'px',height:i.h+'px'});place();
   const title=h('div',{className:'t',textContent:i.name});
@@ -240,6 +262,7 @@ function props(i){
  if(t[4]){f.ch=h('select',{},...t[4].map(c=>h('option',{textContent:c})));f.ch.value=i.ch;rows.push(field('القناة',f.ch))}
  if(['gauge','knob','bar','slider','chart'].includes(i.type))rows.push(input('min','أدنى قيمة','number'),input('max','أعلى قيمة','number'));
  if(['gauge','knob','bar','value','alarm'].includes(i.type))rows.push(input('unit','الوحدة'));
+ if(i.type==='camera')rows.push(input('url','عنوان البث'));
  if(i.type==='alarm')rows.push(input('limit','حد الإنذار','number'));
  if(i.type==='schedule'){rows.push(input('on','وقت التشغيل','time'),input('off','وقت الإطفاء','time'));f.active=h('input',{type:'checkbox',checked:i.active});rows.push(field('مفعّلة (تعمل والتطبيق مفتوح)',f.active))}
  const ok=h('button',{textContent:'حفظ'}),del=h('button',{textContent:'حذف العنصر'});

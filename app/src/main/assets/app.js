@@ -72,13 +72,14 @@ var TYPES = {
   chart: ['رسم بياني', 690, 310, 'TEMP', IN, '#3b82f6'],
   list: ['مراقبة الحديقة', 480, 160, '', null, '#4ade80'],
   schedule: ['جدولة', 240, 140, 'D26', OUT, '#a855f7'],
-  label: ['عنوان', 300, 50, '', null, '#e8eefc']
+  label: ['عنوان', 300, 50, '', null, '#e8eefc'],
+  camera: ['كاميرا (بث مباشر)', 400, 320, '', null, '#ff4d5e']
 };
 var nextId = 1;
 var mk = function mk(type, x, y) {
   var extra = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : {};
   var t = TYPES[type];
-  return _objectSpread({
+  return _objectSpread(_objectSpread({
     id: Date.now() + nextId++,
     type: type,
     x: x,
@@ -95,7 +96,9 @@ var mk = function mk(type, x, y) {
     on: '18:00',
     off: '23:00',
     active: false
-  }, extra);
+  }, type === 'camera' ? {
+    url: 'http://192.168.4.50:81/stream'
+  } : {}), extra);
 };
 function preset() {
   return [mk('panel', 810, 10, {
@@ -173,9 +176,9 @@ function clean(list) {
         var k = _arr[_i];
         if (typeof x[k] === 'number' && isFinite(x[k])) i[k] = x[k];
       }
-      for (var _i2 = 0, _arr2 = ['ch', 'name', 'unit', 'on', 'off']; _i2 < _arr2.length; _i2++) {
+      for (var _i2 = 0, _arr2 = ['ch', 'name', 'unit', 'on', 'off', 'url']; _i2 < _arr2.length; _i2++) {
         var _k = _arr2[_i2];
-        if (typeof x[_k] === 'string') i[_k] = x[_k].slice(0, 60);
+        if (typeof x[_k] === 'string') i[_k] = x[_k].slice(0, _k === 'url' ? 200 : 60);
       }
       if (/^#[0-9a-fA-F]{6}$/.test(x.color)) i.color = x.color;
       i.active = x.active === true;
@@ -383,6 +386,63 @@ function refresh() {
 }
 
 /* ---------- widgets ---------- */
+var playing = {}; // camera widgets that the user started, by id
+/* MJPEG stream from an ESP32-CAM. The designer only shows a placeholder. */
+function camera(i, b) {
+  var img = h('img', {
+      alt: ''
+    }),
+    note = h('div', {
+      className: 'camnote'
+    }),
+    btn = h('button'),
+    view = h('div', {
+      className: 'cam'
+    }, img, note);
+  view.style.height = Math.max(60, i.h - 105) + 'px';
+  var timer;
+  var stop = function stop() {
+    clearTimeout(timer);
+    img.onload = img.onerror = null;
+    img.removeAttribute('src');
+    img.src = '';
+    img.style.display = 'none';
+  };
+  var _start = function start() {
+    stop();
+    if (!/^http:\/\//i.test(i.url)) {
+      note.textContent = 'العنوان يجب أن يبدأ بـ http://';
+      return;
+    }
+    note.textContent = 'جارٍ الاتصال بالكاميرا…';
+    img.onload = function () {
+      note.textContent = '';
+    };
+    img.onerror = function () {
+      img.style.display = 'none';
+      note.textContent = 'تعذر الاتصال. إعادة المحاولة…';
+      timer = setTimeout(_start, 3000);
+    };
+    img.style.display = '';
+    img.src = i.url + (i.url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now();
+  };
+  var show = function show() {
+    btn.textContent = playing[i.id] ? '■ إيقاف' : '▶ تشغيل البث';
+    if (!playing[i.id]) note.textContent = DESIGNER ? 'يظهر البث داخل التطبيق' : 'البث متوقف';
+  };
+  btn.onclick = function () {
+    if (DESIGNER) return;
+    playing[i.id] = !playing[i.id];
+    if (playing[i.id]) _start();else stop();
+    show();
+  };
+  img.style.display = 'none';
+  show();
+  if (playing[i.id]) _start();
+  cameraStops.push(stop);
+  b.append(view, btn);
+}
+var cameraStops = [];
 function arc(i, setter) {
   var box = h('div', {
       className: 'body'
@@ -504,6 +564,9 @@ function body(i) {
       return val(i.ch) > 0;
     };
   switch (i.type) {
+    case 'camera':
+      camera(i, b);
+      break;
     case 'switch':
       {
         var t = h('button', {
@@ -796,6 +859,10 @@ function setView(v) {
   refresh();
 }
 function render() {
+  cameraStops.forEach(function (f) {
+    return f();
+  });
+  cameraStops = [];
   updaters = [];
   var st = $('stage');
   st.className = editing ? 'editing' : '';
@@ -920,6 +987,7 @@ function props(i) {
   }
   if (['gauge', 'knob', 'bar', 'slider', 'chart'].includes(i.type)) rows.push(input('min', 'أدنى قيمة', 'number'), input('max', 'أعلى قيمة', 'number'));
   if (['gauge', 'knob', 'bar', 'value', 'alarm'].includes(i.type)) rows.push(input('unit', 'الوحدة'));
+  if (i.type === 'camera') rows.push(input('url', 'عنوان البث'));
   if (i.type === 'alarm') rows.push(input('limit', 'حد الإنذار', 'number'));
   if (i.type === 'schedule') {
     rows.push(input('on', 'وقت التشغيل', 'time'), input('off', 'وقت الإطفاء', 'time'));
