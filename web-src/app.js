@@ -56,27 +56,23 @@ function clean(list){
  }
  return out;
 }
-/* a layout is a plain array (landscape) or {o:'p', items:[...]} (portrait) */
-function parse(data){
- const portrait=!!data&&data.o==='p',list=clean(Array.isArray(data)?data:data&&data.items);
- return list?{o:portrait?'p':'l',items:list}:null;
-}
-const pack=()=>orient==='p'?{o:'p',items}:items;
-const toCode=()=>'SH1:'+btoa(unescape(encodeURIComponent(JSON.stringify(pack()))));
+/* one layout for both orientations: it is 1200 units wide and scaled to the screen.
+   {items:[...]} from an earlier version is accepted too. */
+const parse=data=>clean(Array.isArray(data)?data:data&&data.items);
+const toCode=()=>'SH1:'+btoa(unescape(encodeURIComponent(JSON.stringify(items))));
 function fromCode(code){
  try{const t=code.replace(/\s+/g,'');if(t.slice(0,4)!=='SH1:')return null;return parse(JSON.parse(decodeURIComponent(escape(atob(t.slice(4))))))}catch(e){return null}
 }
-// logical screen size (16:9); the app header covers about BAR units of the height
-const BAR=90,width=()=>orient==='p'?675:1200,height=()=>orient==='p'?1200:675;
-const presetFor=o=>o==='p'?portraitPreset():preset();
-function orientApp(){if(!DESIGNER&&window.Android)window.Android.setOrientation(orient)}
-function apply(layout){items=layout.items;orient=layout.o;saveLayout();orientApp();render();subscribe()}
+function apply(list){items=list;saveLayout();render();subscribe()}
 
-const stored=parse(store.get('layout',null))||{o:'l',items:preset()};
-let orient=stored.o,items=stored.items,editing=DESIGNER,demo=DESIGNER||store.get('demo',true),ws=null,retry;
+// an earlier designer kept a separate portrait design; prefer the landscape one
+let saved=store.get('layout',null);
+if(saved&&saved.o==='p')saved=store.get('layout_l',saved);
+let items=parse(saved)||preset(),editing=DESIGNER,demo=DESIGNER||store.get('demo',true),ws=null,retry;
+let view='l'; // designer preview frame only
 const values={},outputs=store.get('outputs',{});
 let hist=demo?{}:store.get('history',{}),lastSave=0,updaters=[];
-const saveLayout=()=>store.set('layout',pack());
+const saveLayout=()=>store.set('layout',items);
 
 /* touch and mouse fallback for WebViews without pointer events */
 function gesture(el,down,move,up){
@@ -103,18 +99,6 @@ function paint(c){
 .${k} .led.on{box-shadow:0 0 24px ${c}}`}));
  return k;
 }
-function portraitPreset(){return[
- mk('panel',10,10,{name:'التحكم في المنزل',w:655,h:320}),
- mk('switch',25,55,{name:'غرفة المعيشة',ch:'D23',w:625}),mk('switch',25,145,{name:'غرفة النوم',ch:'D22',w:625}),mk('switch',25,235,{name:'الغرفة 1',ch:'D19',w:625}),
- mk('panel',10,340,{name:'التحكم في الحرارة',w:655,h:320}),
- mk('gauge',345,390,{name:'الحرارة',unit:'°C',w:305}),mk('bar',25,390,{name:'الرطوبة',unit:'%',w:305}),
- mk('panel',10,670,{name:'التحكم الخارجي',w:655,h:320,color:'#a855f7'}),
- mk('fan',345,720,{name:'المروحة',w:305}),mk('knob',25,720,{name:'الرطوبة المطلوبة',unit:'%',w:305}),
- mk('value',345,1000,{name:'الحرارة',unit:'°C',w:320}),mk('alarm',10,1000,{name:'إنذار الحرارة',unit:'°C',w:320}),
- mk('data',345,1120,{name:'بيانات الحرارة',w:320}),mk('value',10,1120,{name:'الرطوبة',ch:'HUM',unit:'%',color:'#a855f7',w:320}),
- mk('chart',10,1240,{name:'سجل الحرارة',w:655}),mk('list',10,1560,{name:'مراقبة الحديقة',w:655}),
- mk('switch',345,1730,{name:'الإنارة الخارجية',ch:'D26',w:320,h:140,color:'#ff4d5e'}),mk('schedule',10,1730,{name:'جدولة الإنارة',w:320})
-]}
 /* ---------- connection ---------- */
 function status(text,ok){$('state').textContent=text;$('state').style.color=ok?'#4ade80':'#ff4d5e'}
 function send(msg){if(ws&&ws.readyState===1)ws.send(msg)}
@@ -126,7 +110,7 @@ function connect(){
  try{ws=new WebSocket('ws://'+store.get('ip','192.168.4.1')+':81/')}catch(e){status('عنوان غير صحيح');return}
  ws.onopen=()=>{status('متصل',true);send('GET_LAYOUT');subscribe();for(const k in outputs)send(k+'='+outputs[k])};
  ws.onmessage=e=>{const text=String(e.data);
-  if(text.slice(0,7)==='LAYOUT='){let layout=null;try{layout=parse(JSON.parse(text.slice(7)))}catch(err){}if(layout)apply(layout);return}
+  if(text.slice(0,7)==='LAYOUT='){let list=null;try{list=parse(JSON.parse(text.slice(7)))}catch(err){}if(list)apply(list);return}
   const m=text.match(/^(\w+)=(-?[\d.]+)$/);if(m)receive(m[1],+m[2])};
  ws.onclose=()=>{status('غير متصل');for(const k in values)if(!(k in outputs))delete values[k];refresh();retry=setTimeout(connect,3000)};
 }
@@ -198,12 +182,15 @@ function body(i){
 
 /* ---------- layout and editor ---------- */
 let zoom=null; // designer zoom; null means "fit the window"
+// header height in screen units, and how much the 1200-wide design shrinks in the preview
+const BAR=90,previewScale=()=>view==='p'?675/1200:1;
 function fit(){
- const w=width(),st=$('stage'),screen=height()-BAR,hgt=Math.max(screen,...items.map(i=>i.y+i.h+20));
- st.style.width=w+'px';st.style.height=hgt+'px';
- if(!DESIGNER){const s=Math.min(innerWidth/w,1.6);st.style.transform=`scale(${s})`;st.style.marginBottom=(hgt*(s-1))+'px';return}
- const p=orient==='p',pw=w+(p?44:130),ph=height()+(p?130:44),work=$('work'),phone=$('phone');
- $('screen').style.width=w+'px';$('screen').style.height=height()+'px';
+ const st=$('stage'),p=view==='p',W=p?675:1200,H=p?1200:675,s=DESIGNER?previewScale():Math.min(innerWidth/1200,1.6);
+ const hgt=Math.max(DESIGNER?(H-BAR)/s:800,...items.map(i=>i.y+i.h+20));
+ st.style.height=hgt+'px';st.style.transform=`scale(${s})`;st.style.marginBottom=(hgt*(s-1))+'px';
+ if(!DESIGNER)return;
+ const pw=W+(p?44:130),ph=H+(p?130:44),work=$('work'),phone=$('phone');
+ $('screen').style.width=W+'px';$('screen').style.height=H+'px';
  phone.className=p?'portrait':'landscape';phone.style.width=pw+'px';phone.style.height=ph+'px';
  const z=zoom||Math.max(.2,Math.min((work.clientWidth-32)/pw,(work.clientHeight-32)/ph));
  phone.style.transform=`scale(${z})`;$('zoombox').style.width=pw*z+'px';$('zoombox').style.height=ph*z+'px';
@@ -211,13 +198,7 @@ function fit(){
 }
 function setZoom(z){zoom=z===null?null:Math.max(.2,Math.min(2.5,z));fit();refresh()}
 const zoomNow=()=>$('phone').getBoundingClientRect().width/$('phone').offsetWidth;
-// each orientation keeps its own design
-function setOrient(o){
- if(o===orient)return;
- store.set('layout_'+orient,pack());
- const next=parse(store.get('layout_'+o,null));
- zoom=null;$('screen').scrollTop=0;apply(next&&next.o===o?next:{o,items:presetFor(o)});
-}
+function setView(v){view=v;zoom=null;$('screen').scrollTop=0;fit();refresh()}
 function render(){
  updaters=[];const st=$('stage');st.className=editing?'editing':'';
  st.replaceChildren(...[...items].sort((a,b)=>(b.type==='panel')-(a.type==='panel')).map(i=>{
@@ -232,10 +213,10 @@ function render(){
 function drag(e,grip,i,place){
  let s=null;
  gesture(e,ev=>{if(ev.preventDefault)ev.preventDefault();s={px:ev.clientX,py:ev.clientY,x:i.x,y:i.y,w:i.w,h:i.h,size:ev.target===grip,moved:false}},
-  ev=>{const k=$('stage').getBoundingClientRect().width/width(),dx=(ev.clientX-s.px)/k,dy=(ev.clientY-s.py)/k,snap=v=>Math.round(v/10)*10;
+  ev=>{const k=$('stage').getBoundingClientRect().width/1200,dx=(ev.clientX-s.px)/k,dy=(ev.clientY-s.py)/k,snap=v=>Math.round(v/10)*10;
    if(Math.abs(dx)+Math.abs(dy)>6)s.moved=true;if(!s.moved)return;
    if(s.size){i.w=Math.max(100,Math.min(s.x+s.w,snap(s.w-dx)));i.x=s.x+s.w-i.w;i.h=Math.max(50,snap(s.h+dy))}
-   else{i.x=Math.max(0,Math.min(width()-i.w,snap(s.x+dx)));i.y=Math.max(0,snap(s.y+dy))}
+   else{i.x=Math.max(0,Math.min(1200-i.w,snap(s.x+dx)));i.y=Math.max(0,snap(s.y+dy))}
    place()},
   ()=>{if(s.moved){saveLayout();render()}else setTimeout(()=>props(i),50)});
 }
@@ -254,11 +235,11 @@ function props(i){
  del.onclick=()=>{items=items.filter(x=>x!==i);saveLayout();$('dlg').close();render()};
  open_(h('h3',{textContent:t[0]}),...rows,ok,del);
 }
-if(DESIGNER)$('add').onclick=()=>open_(h('h3',{textContent:'اختر عنصراً'}),h('div',{className:'pal'},...Object.keys(TYPES).map(k=>{const b=h('button',{textContent:TYPES[k][0]});b.onclick=()=>{const t=TYPES[k];const w=Math.min(t[1],width()-20);items.push(mk(k,Math.round((width()-w)/20)*10,Math.round($('screen').scrollTop/10)*10+20,{w}));saveLayout();$('dlg').close();subscribe();render()};return b})));
+if(DESIGNER)$('add').onclick=()=>open_(h('h3',{textContent:'اختر عنصراً'}),h('div',{className:'pal'},...Object.keys(TYPES).map(k=>{const b=h('button',{textContent:TYPES[k][0]});b.onclick=()=>{const t=TYPES[k];items.push(mk(k,Math.round((1200-t[1])/20)*10,Math.round($('screen').scrollTop/previewScale()/10)*10+20));saveLayout();$('dlg').close();subscribe();render()};return b})));
 const ipInput=()=>h('input',{value:store.get('ip','192.168.4.1'),dir:'ltr'});
 function codeBox(){
  const box=h('textarea',{rows:5,dir:'ltr',placeholder:'SH1:...'}),note=h('div'),ok=h('button',{textContent:'تطبيق الرمز'});
- ok.onclick=()=>{const layout=fromCode(box.value);if(!layout){note.textContent='الرمز غير صحيح أو ناقص';return}$('dlg').close();apply(layout)};
+ ok.onclick=()=>{const list=fromCode(box.value);if(!list){note.textContent='الرمز غير صحيح أو ناقص';return}$('dlg').close();apply(list)};
  return[box,ok,note];
 }
 /* ---------- app settings ---------- */
@@ -271,7 +252,7 @@ function appMenu(){
 function sendToBoard(){
  const ip=ipInput(),note=h('div'),ok=h('button',{textContent:'إرسال'});
  ok.onclick=()=>{
-  const msg='LAYOUT='+JSON.stringify(pack());
+  const msg='LAYOUT='+JSON.stringify(items);
   if(new Blob([msg]).size>14000){note.textContent='التصميم كبير جداً. احذف بعض العناصر';return}
   store.set('ip',ip.value.trim());note.textContent='جارٍ الإرسال…';ok.disabled=true;
   let sock,timer;
@@ -291,12 +272,12 @@ function showCode(){
 }
 function designerMenu(){
  const confirmed=(label,list)=>{const b=h('button',{textContent:label});b.onclick=()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='اضغط ثانية للتأكيد';return}$('dlg').close();apply(list())};return b};
- open_(h('h3',{textContent:'خيارات'}),confirmed('استرجاع التصميم الأصلي',()=>({o:orient,items:presetFor(orient)})),confirmed('لوحة فارغة',()=>({o:orient,items:[]})),h('h3',{textContent:'فتح تصميم من رمز'}),...codeBox());
+ open_(h('h3',{textContent:'خيارات'}),confirmed('استرجاع التصميم الأصلي',preset),confirmed('لوحة فارغة',()=>[]),h('h3',{textContent:'فتح تصميم من رمز'}),...codeBox());
 }
 $('menu').onclick=DESIGNER?designerMenu:appMenu;
 if(DESIGNER){
  $('send').onclick=sendToBoard;$('code').onclick=showCode;
- $('land').onclick=()=>setOrient('l');$('port').onclick=()=>setOrient('p');
+ $('land').onclick=()=>setView('l');$('port').onclick=()=>setView('p');
  $('zin').onclick=()=>setZoom(zoomNow()*1.2);$('zout').onclick=()=>setZoom(zoomNow()/1.2);$('zfit').onclick=()=>setZoom(null);
  $('work').addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();setZoom(zoomNow()*(e.deltaY<0?1.1:1/1.1))},{passive:false});
 }
@@ -311,4 +292,4 @@ function tick(){
 }
 addEventListener('resize',()=>{fit();refresh()});
 if(demo){const now=Date.now();hist.TEMP=[...Array(120)].map((_,k)=>[now-(120-k)*30000,Math.round((23+4*Math.sin(k/14))*10)/10])}
-orientApp();render();if(!DESIGNER)connect();else status('معاينة',true);tick();setInterval(tick,1000);
+render();if(!DESIGNER)connect();else status('معاينة',true);tick();setInterval(tick,1000);

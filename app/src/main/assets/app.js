@@ -188,23 +188,13 @@ function clean(list) {
   }
   return out;
 }
-/* a layout is a plain array (landscape) or {o:'p', items:[...]} (portrait) */
-function parse(data) {
-  var portrait = !!data && data.o === 'p',
-    list = clean(Array.isArray(data) ? data : data && data.items);
-  return list ? {
-    o: portrait ? 'p' : 'l',
-    items: list
-  } : null;
-}
-var pack = function pack() {
-  return orient === 'p' ? {
-    o: 'p',
-    items: items
-  } : items;
+/* one layout for both orientations: it is 1200 units wide and scaled to the screen.
+   {items:[...]} from an earlier version is accepted too. */
+var parse = function parse(data) {
+  return clean(Array.isArray(data) ? data : data && data.items);
 };
 var toCode = function toCode() {
-  return 'SH1:' + btoa(unescape(encodeURIComponent(JSON.stringify(pack()))));
+  return 'SH1:' + btoa(unescape(encodeURIComponent(JSON.stringify(items))));
 };
 function fromCode(code) {
   try {
@@ -215,45 +205,29 @@ function fromCode(code) {
     return null;
   }
 }
-// logical screen size (16:9); the app header covers about BAR units of the height
-var BAR = 90,
-  width = function width() {
-    return orient === 'p' ? 675 : 1200;
-  },
-  height = function height() {
-    return orient === 'p' ? 1200 : 675;
-  };
-var presetFor = function presetFor(o) {
-  return o === 'p' ? portraitPreset() : preset();
-};
-function orientApp() {
-  if (!DESIGNER && window.Android) window.Android.setOrientation(orient);
-}
-function apply(layout) {
-  items = layout.items;
-  orient = layout.o;
+function apply(list) {
+  items = list;
   saveLayout();
-  orientApp();
   render();
   subscribe();
 }
-var stored = parse(store.get('layout', null)) || {
-  o: 'l',
-  items: preset()
-};
-var orient = stored.o,
-  items = stored.items,
+
+// an earlier designer kept a separate portrait design; prefer the landscape one
+var saved = store.get('layout', null);
+if (saved && saved.o === 'p') saved = store.get('layout_l', saved);
+var items = parse(saved) || preset(),
   editing = DESIGNER,
   demo = DESIGNER || store.get('demo', true),
   ws = null,
   retry;
+var view = 'l'; // designer preview frame only
 var values = {},
   outputs = store.get('outputs', {});
 var hist = demo ? {} : store.get('history', {}),
   lastSave = 0,
   updaters = [];
 var saveLayout = function saveLayout() {
-  return store.set('layout', pack());
+  return store.set('layout', items);
 };
 
 /* touch and mouse fallback for WebViews without pointer events */
@@ -318,81 +292,6 @@ function paint(c) {
   }));
   return k;
 }
-function portraitPreset() {
-  return [mk('panel', 10, 10, {
-    name: 'التحكم في المنزل',
-    w: 655,
-    h: 320
-  }), mk('switch', 25, 55, {
-    name: 'غرفة المعيشة',
-    ch: 'D23',
-    w: 625
-  }), mk('switch', 25, 145, {
-    name: 'غرفة النوم',
-    ch: 'D22',
-    w: 625
-  }), mk('switch', 25, 235, {
-    name: 'الغرفة 1',
-    ch: 'D19',
-    w: 625
-  }), mk('panel', 10, 340, {
-    name: 'التحكم في الحرارة',
-    w: 655,
-    h: 320
-  }), mk('gauge', 345, 390, {
-    name: 'الحرارة',
-    unit: '°C',
-    w: 305
-  }), mk('bar', 25, 390, {
-    name: 'الرطوبة',
-    unit: '%',
-    w: 305
-  }), mk('panel', 10, 670, {
-    name: 'التحكم الخارجي',
-    w: 655,
-    h: 320,
-    color: '#a855f7'
-  }), mk('fan', 345, 720, {
-    name: 'المروحة',
-    w: 305
-  }), mk('knob', 25, 720, {
-    name: 'الرطوبة المطلوبة',
-    unit: '%',
-    w: 305
-  }), mk('value', 345, 1000, {
-    name: 'الحرارة',
-    unit: '°C',
-    w: 320
-  }), mk('alarm', 10, 1000, {
-    name: 'إنذار الحرارة',
-    unit: '°C',
-    w: 320
-  }), mk('data', 345, 1120, {
-    name: 'بيانات الحرارة',
-    w: 320
-  }), mk('value', 10, 1120, {
-    name: 'الرطوبة',
-    ch: 'HUM',
-    unit: '%',
-    color: '#a855f7',
-    w: 320
-  }), mk('chart', 10, 1240, {
-    name: 'سجل الحرارة',
-    w: 655
-  }), mk('list', 10, 1560, {
-    name: 'مراقبة الحديقة',
-    w: 655
-  }), mk('switch', 345, 1730, {
-    name: 'الإنارة الخارجية',
-    ch: 'D26',
-    w: 320,
-    h: 140,
-    color: '#ff4d5e'
-  }), mk('schedule', 10, 1730, {
-    name: 'جدولة الإنارة',
-    w: 320
-  })];
-}
 /* ---------- connection ---------- */
 function status(text, ok) {
   $('state').textContent = text;
@@ -433,11 +332,11 @@ function connect() {
   ws.onmessage = function (e) {
     var text = String(e.data);
     if (text.slice(0, 7) === 'LAYOUT=') {
-      var layout = null;
+      var list = null;
       try {
-        layout = parse(JSON.parse(text.slice(7)));
+        list = parse(JSON.parse(text.slice(7)));
       } catch (err) {}
-      if (layout) apply(layout);
+      if (list) apply(list);
       return;
     }
     var m = text.match(/^(\w+)=(-?[\d.]+)$/);
@@ -819,28 +718,30 @@ function body(i) {
 
 /* ---------- layout and editor ---------- */
 var zoom = null; // designer zoom; null means "fit the window"
+// header height in screen units, and how much the 1200-wide design shrinks in the preview
+var BAR = 90,
+  previewScale = function previewScale() {
+    return view === 'p' ? 675 / 1200 : 1;
+  };
 function fit() {
-  var w = width(),
-    st = $('stage'),
-    screen = height() - BAR,
-    hgt = _callSpread(Math.max, Math, [screen].concat(_toConsumableArray(items.map(function (i) {
-      return i.y + i.h + 20;
-    }))));
-  st.style.width = w + 'px';
+  var st = $('stage'),
+    p = view === 'p',
+    W = p ? 675 : 1200,
+    H = p ? 1200 : 675,
+    s = DESIGNER ? previewScale() : Math.min(innerWidth / 1200, 1.6);
+  var hgt = _callSpread(Math.max, Math, [DESIGNER ? (H - BAR) / s : 800].concat(_toConsumableArray(items.map(function (i) {
+    return i.y + i.h + 20;
+  }))));
   st.style.height = hgt + 'px';
-  if (!DESIGNER) {
-    var s = Math.min(innerWidth / w, 1.6);
-    st.style.transform = "scale(".concat(s, ")");
-    st.style.marginBottom = hgt * (s - 1) + 'px';
-    return;
-  }
-  var p = orient === 'p',
-    pw = w + (p ? 44 : 130),
-    ph = height() + (p ? 130 : 44),
+  st.style.transform = "scale(".concat(s, ")");
+  st.style.marginBottom = hgt * (s - 1) + 'px';
+  if (!DESIGNER) return;
+  var pw = W + (p ? 44 : 130),
+    ph = H + (p ? 130 : 44),
     work = $('work'),
     phone = $('phone');
-  $('screen').style.width = w + 'px';
-  $('screen').style.height = height() + 'px';
+  $('screen').style.width = W + 'px';
+  $('screen').style.height = H + 'px';
   phone.className = p ? 'portrait' : 'landscape';
   phone.style.width = pw + 'px';
   phone.style.height = ph + 'px';
@@ -860,17 +761,12 @@ function setZoom(z) {
 var zoomNow = function zoomNow() {
   return $('phone').getBoundingClientRect().width / $('phone').offsetWidth;
 };
-// each orientation keeps its own design
-function setOrient(o) {
-  if (o === orient) return;
-  store.set('layout_' + orient, pack());
-  var next = parse(store.get('layout_' + o, null));
+function setView(v) {
+  view = v;
   zoom = null;
   $('screen').scrollTop = 0;
-  apply(next && next.o === o ? next : {
-    o: o,
-    items: presetFor(o)
-  });
+  fit();
+  refresh();
 }
 function render() {
   updaters = [];
@@ -929,7 +825,7 @@ function drag(e, grip, i, place) {
       moved: false
     };
   }, function (ev) {
-    var k = $('stage').getBoundingClientRect().width / width(),
+    var k = $('stage').getBoundingClientRect().width / 1200,
       dx = (ev.clientX - s.px) / k,
       dy = (ev.clientY - s.py) / k,
       snap = function snap(v) {
@@ -942,7 +838,7 @@ function drag(e, grip, i, place) {
       i.x = s.x + s.w - i.w;
       i.h = Math.max(50, snap(s.h + dy));
     } else {
-      i.x = Math.max(0, Math.min(width() - i.w, snap(s.x + dx)));
+      i.x = Math.max(0, Math.min(1200 - i.w, snap(s.x + dx)));
       i.y = Math.max(0, snap(s.y + dy));
     }
     place();
@@ -1042,10 +938,7 @@ if (DESIGNER) $('add').onclick = function () {
     });
     b.onclick = function () {
       var t = TYPES[k];
-      var w = Math.min(t[1], width() - 20);
-      items.push(mk(k, Math.round((width() - w) / 20) * 10, Math.round($('screen').scrollTop / 10) * 10 + 20, {
-        w: w
-      }));
+      items.push(mk(k, Math.round((1200 - t[1]) / 20) * 10, Math.round($('screen').scrollTop / previewScale() / 10) * 10 + 20));
       saveLayout();
       $('dlg').close();
       subscribe();
@@ -1071,13 +964,13 @@ function codeBox() {
       textContent: 'تطبيق الرمز'
     });
   ok.onclick = function () {
-    var layout = fromCode(box.value);
-    if (!layout) {
+    var list = fromCode(box.value);
+    if (!list) {
       note.textContent = 'الرمز غير صحيح أو ناقص';
       return;
     }
     $('dlg').close();
-    apply(layout);
+    apply(list);
   };
   return [box, ok, note];
 }
@@ -1110,7 +1003,7 @@ function sendToBoard() {
       textContent: 'إرسال'
     });
   ok.onclick = function () {
-    var msg = 'LAYOUT=' + JSON.stringify(pack());
+    var msg = 'LAYOUT=' + JSON.stringify(items);
     if (new Blob([msg]).size > 14000) {
       note.textContent = 'التصميم كبير جداً. احذف بعض العناصر';
       return;
@@ -1188,16 +1081,8 @@ function designerMenu() {
   };
   _callSpread(open_, void 0, [h('h3', {
     textContent: 'خيارات'
-  }), confirmed('استرجاع التصميم الأصلي', function () {
-    return {
-      o: orient,
-      items: presetFor(orient)
-    };
-  }), confirmed('لوحة فارغة', function () {
-    return {
-      o: orient,
-      items: []
-    };
+  }), confirmed('استرجاع التصميم الأصلي', preset), confirmed('لوحة فارغة', function () {
+    return [];
   }), h('h3', {
     textContent: 'فتح تصميم من رمز'
   })].concat(_toConsumableArray(codeBox())));
@@ -1207,10 +1092,10 @@ if (DESIGNER) {
   $('send').onclick = sendToBoard;
   $('code').onclick = showCode;
   $('land').onclick = function () {
-    return setOrient('l');
+    return setView('l');
   };
   $('port').onclick = function () {
-    return setOrient('p');
+    return setView('p');
   };
   $('zin').onclick = function () {
     return setZoom(zoomNow() * 1.2);
@@ -1265,7 +1150,6 @@ if (demo) {
     return [now - (120 - k) * 30000, Math.round((23 + 4 * Math.sin(k / 14)) * 10) / 10];
   });
 }
-orientApp();
 render();
 if (!DESIGNER) connect();else status('معاينة', true);
 tick();
