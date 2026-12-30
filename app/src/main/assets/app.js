@@ -1388,6 +1388,7 @@ function addItem(type) {
     bottom = Math.min(screen.bottom, work.bottom, innerHeight);
   item.x = Math.max(0, Math.min(1200 - item.w, snapGrid(((left + right) / 2 - stage.left) / k - item.w / 2)));
   item.y = Math.max(0, snapGrid(((top + bottom) / 2 - stage.top) / k - item.h / 2));
+  Object.assign(item, freeSpot(item, page.items));
   page.items.push(item);
   saveLayout();
   subscribe();
@@ -1525,6 +1526,52 @@ function guide(vertical, at) {
   g.style[vertical ? 'left' : 'top'] = at - 1 + 'px';
   $('stage').appendChild(g);
 }
+/* widgets must not overlap. Section frames hold widgets, so they only collide with each other. */
+function fits(i, r, list) {
+  return list.every(function (o) {
+    return o === i || o.type === 'panel' !== (i.type === 'panel') || r.x >= o.x + o.w || r.x + r.w <= o.x || r.y >= o.y + o.h || r.y + r.h <= o.y;
+  });
+}
+var rectOf = function rectOf(i) {
+  return {
+    x: i.x,
+    y: i.y,
+    w: i.w,
+    h: i.h
+  };
+};
+/* the free place closest to where the widget is wanted */
+function freeSpot(i, list) {
+  if (fits(i, i, list)) return rectOf(i);
+  var bottom = _callSpread(Math.max, Math, [0].concat(_toConsumableArray(list.map(function (o) {
+    return o.y + o.h;
+  }))));
+  var best = null,
+    far = Infinity;
+  for (var y = 0; y <= bottom + 10; y += 10) for (var x = 0; x <= 1200 - i.w; x += 10) {
+    var d = (x - i.x) * (x - i.x) + (y - i.y) * (y - i.y);
+    if (d < far && fits(i, {
+      x: x,
+      y: y,
+      w: i.w,
+      h: i.h
+    }, list)) {
+      far = d;
+      best = {
+        x: x,
+        y: y,
+        w: i.w,
+        h: i.h
+      };
+    }
+  }
+  return best || {
+    x: i.x,
+    y: bottom + 10,
+    w: i.w,
+    h: i.h
+  };
+}
 function drag(e, grip, i, place) {
   var s = null;
   gesture(e, function (ev) {
@@ -1537,7 +1584,8 @@ function drag(e, grip, i, place) {
       w: i.w,
       h: i.h,
       size: ev.target === grip,
-      moved: false
+      moved: false,
+      last: rectOf(i)
     };
   }, function (ev) {
     var k = $('stage').getBoundingClientRect().width / 1200,
@@ -1581,6 +1629,37 @@ function drag(e, grip, i, place) {
       if (_ax && i.x === nx) guide(true, _ax.l);
       if (_ay && i.y === ny) guide(false, _ay.l);
     }
+    var list = curPage().items,
+      want = rectOf(i),
+      was = s.last;
+    // a widget that already overlaps (older design) may move freely until it is clear
+    if (!fits(i, want, list) && fits(i, was, list)) {
+      var onlyX = s.size ? {
+        x: want.x,
+        y: was.y,
+        w: want.w,
+        h: was.h
+      } : {
+        x: want.x,
+        y: was.y,
+        w: was.w,
+        h: was.h
+      };
+      var onlyY = s.size ? {
+        x: was.x,
+        y: want.y,
+        w: was.w,
+        h: want.h
+      } : {
+        x: was.x,
+        y: want.y,
+        w: was.w,
+        h: was.h
+      };
+      Object.assign(i, fits(i, onlyX, list) ? onlyX : fits(i, onlyY, list) ? onlyY : was);
+      clearGuides();
+    }
+    s.last = rectOf(i);
     place();
   }, function () {
     clearGuides();
@@ -1679,6 +1758,10 @@ function props(i) {
   rows.push(h('div', {
     className: 'geo'
   }, box('w', 'العرض'), box('h', 'الارتفاع'), box('x', 'الموضع من اليسار'), box('y', 'الموضع من الأعلى')));
+  var warn = h('div', {
+    className: 'camwarn'
+  });
+  rows.push(warn);
   var lockChk = h('input', {
     type: 'checkbox',
     checked: !!i.locked
@@ -1697,20 +1780,31 @@ function props(i) {
       textContent: 'حذف العنصر'
     });
   ok.onclick = function () {
-    i.devId = devSel.value;
-    i.locked = lockChk.checked;
-    for (var k in f) i[k] = f[k].type === 'checkbox' ? f[k].checked : f[k].type === 'number' ? +f[k].value : f[k].value;
-    if (!i.locked) {
+    warn.textContent = '';
+    if (!lockChk.checked) {
       // typed size and position, kept inside the 1200-wide design
       var num = function num(k, min, max) {
         var v = parseFloat(geo[k].value);
         return Math.max(min, Math.min(max, isFinite(v) ? Math.round(v) : i[k]));
       };
-      i.w = num('w', 100, 1200);
-      i.h = num('h', 50, 3000);
-      i.x = num('x', 0, 1200 - i.w);
-      i.y = num('y', 0, 10000);
+      var r = {
+        w: num('w', 100, 1200),
+        h: num('h', 50, 3000)
+      };
+      r.x = num('x', 0, 1200 - r.w);
+      r.y = num('y', 0, 10000);
+      var changed = ['x', 'y', 'w', 'h'].some(function (k) {
+        return r[k] !== Math.round(i[k]);
+      });
+      if (changed && !fits(i, r, curPage().items)) {
+        warn.textContent = 'هذه الأبعاد تتداخل مع عنصر آخر. غيّر الموضع أو الحجم';
+        return;
+      }
+      if (changed) Object.assign(i, r);
     }
+    for (var k in f) i[k] = f[k].type === 'checkbox' ? f[k].checked : f[k].type === 'number' ? +f[k].value : f[k].value;
+    i.devId = devSel.value;
+    i.locked = lockChk.checked;
     saveLayout();
     $('dlg').close();
     subscribe();
@@ -1724,6 +1818,7 @@ function props(i) {
         y: i.y + 20,
         locked: false
       });
+    Object.assign(copy, freeSpot(copy, p.items));
     p.items.push(copy);
     saveLayout();
     $('dlg').close();
@@ -1731,12 +1826,19 @@ function props(i) {
   };
   snapBtn.onclick = function () {
     var s = function s(v) {
-      return Math.round(v / 20) * 20;
-    };
-    i.x = s(i.x);
-    i.y = s(i.y);
-    i.w = Math.max(100, s(i.w));
-    i.h = Math.max(50, s(i.h));
+        return Math.round(v / 20) * 20;
+      },
+      r = {
+        x: s(i.x),
+        y: s(i.y),
+        w: Math.max(100, s(i.w)),
+        h: Math.max(50, s(i.h))
+      };
+    if (!fits(i, r, curPage().items)) {
+      warn.textContent = 'المحاذاة هنا تسبب تداخلاً';
+      return;
+    }
+    Object.assign(i, r);
     saveLayout();
     $('dlg').close();
     render();
