@@ -10,14 +10,15 @@ const es5 = babel.transformSync(source, { babelrc: false, configFile: false, sou
 fs.writeFileSync(path.join(assets, 'app.js'), '(function(){\n' + es5 + '\n})();\n');
 fs.copyFileSync(require.resolve('core-js-bundle/minified.js'), path.join(assets, 'polyfills.js'));
 
-const css = read('app/src/main/assets/style.css') +
-  '#stage:after{content:"حد الشاشة";position:absolute;top:675px;left:0;right:0;border-top:2px dashed #fbbf24;color:#fbbf24;font-size:13px;pointer-events:none}\n';
+const css = read('app/src/main/assets/style.css') + read('web-src/designer.css');
 fs.writeFileSync(path.join(root, 'designer.html'), `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>مصمم واجهة البيت الذكي</title>
 <style>${css}</style></head><body>
 <header><b class="logo">مصمم الواجهة</b><span id="clock"></span><span id="state"></span>
+<span class="seg"><button id="land">▭ أفقي</button><button id="port">▯ عمودي</button></span>
+<span class="seg" dir="ltr"><button id="zout" title="تصغير">−</button><button id="zfit" title="ملاءمة النافذة"><span id="zval"></span></button><button id="zin" title="تكبير">＋</button></span>
 <button id="add">＋ عنصر</button><button id="send">إرسال</button><button id="code">رمز</button><button id="menu">⚙</button></header>
-<main><div id="stage"></div></main>
+<main id="work"><div id="zoombox"><div id="phone"><div id="screen"><div id="bar">لوحة البيت الذكي</div><div id="stage"></div></div></div></div></main>
 <dialog id="dlg"></dialog>
 <script>window.DESIGNER=true</script>
 <script>
