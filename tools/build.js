@@ -17,6 +17,7 @@ fs.writeFileSync(path.join(root, 'designer.html'), `<!doctype html><html lang="a
 <header><b class="logo">مصمم الواجهة</b><span id="clock"></span><span id="devs"></span><button id="devsBtn">اللوحات</button>
 <span class="seg"><button id="land">▭ أفقي</button><button id="port">▯ عمودي</button></span>
 <span class="seg" dir="ltr"><button id="zout" title="تصغير">−</button><button id="zfit" title="ملاءمة النافذة"><span id="zval"></span></button><button id="zin" title="تكبير">＋</button></span>
+<span class="seg"><button id="gridBtn" title="إظهار أو إخفاء الشبكة"># شبكة</button><select id="gridSize" title="حجم المربع"><option>10</option><option>20</option><option>40</option></select></span>
 <button id="add">＋ عنصر</button><button id="send">إرسال</button><button id="code">رمز</button><button id="simMode" class="mode-pill">تحرير</button><button id="menu">⚙</button></header>
 <main id="work"><div id="zoombox"><div id="phone"><div id="screen"><div id="bar">لوحة البيت الذكي</div><div id="tabs"></div><div id="stage"></div></div></div></div></main>
 <dialog id="dlg"></dialog>

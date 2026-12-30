@@ -446,9 +446,8 @@ function addItem(type){
  const k=stage.width/1200,bar=$('tabs').getBoundingClientRect().bottom;
  const left=Math.max(screen.left,work.left,0),right=Math.min(screen.right,work.right,innerWidth);
  const top=Math.max(bar,work.top,0),bottom=Math.min(screen.bottom,work.bottom,innerHeight);
- const snap=v=>Math.round(v/10)*10;
- item.x=Math.max(0,Math.min(1200-item.w,snap(((left+right)/2-stage.left)/k-item.w/2)));
- item.y=Math.max(0,snap(((top+bottom)/2-stage.top)/k-item.h/2));
+  item.x=Math.max(0,Math.min(1200-item.w,snapGrid(((left+right)/2-stage.left)/k-item.w/2)));
+ item.y=Math.max(0,snapGrid(((top+bottom)/2-stage.top)/k-item.h/2));
  page.items.push(item);saveLayout();subscribe();render();
  const el=$('stage').lastChild;el.classList.add('fresh');setTimeout(()=>el.classList.remove('fresh'),3000);
 }
@@ -465,18 +464,49 @@ function render(){
   else e.append(title,...tags,...(['panel','label'].includes(i.type)?[]:[body(i)]));
   if(editing){const grip=h('div',{className:'grip'});e.append(grip);drag(e,grip,i,place)}
   return e}));
- fit();refresh();
+ paintGrid();fit();refresh();
+}
+/* designer grid: visible lines, snapping, and alignment guides */
+const grid=DESIGNER?Object.assign({show:true,size:20},store.get('grid',{})):{show:false,size:20};
+const snapGrid=v=>{const g=grid.show?grid.size:10;return Math.round(v/g)*g};
+function paintGrid(){
+ if(!DESIGNER)return;
+ const st=$('stage'),g=grid.size,line='rgba(120,150,220,.22) 0,rgba(120,150,220,.22) 2px,transparent 2px,transparent '+g+'px';
+ st.style.backgroundImage=grid.show&&editing?`repeating-linear-gradient(to right,${line}),repeating-linear-gradient(to bottom,${line})`:'none';
+ $('gridBtn').className=grid.show?'on':'';$('gridSize').value=grid.size;
+}
+/* the closest line of another widget to one of our points, within 8 units */
+function nearest(points,lines){
+ let best=null;
+ for(const p of points)for(const l of lines){const d=l-p;if(Math.abs(d)<=8&&(!best||Math.abs(d)<Math.abs(best.d)))best={d,l}}
+ return best;
+}
+const clearGuides=()=>[...document.querySelectorAll('.guide')].forEach(g=>g.parentNode.removeChild(g));
+function guide(vertical,at){
+ const g=h('div',{className:'guide '+(vertical?'v':'u')});g.style[vertical?'left':'top']=(at-1)+'px';$('stage').appendChild(g);
 }
 function drag(e,grip,i,place){
  let s=null;
  gesture(e,ev=>{if(ev.preventDefault)ev.preventDefault();s={px:ev.clientX,py:ev.clientY,x:i.x,y:i.y,w:i.w,h:i.h,size:ev.target===grip,moved:false}},
-  ev=>{const k=$('stage').getBoundingClientRect().width/1200,dx=(ev.clientX-s.px)/k,dy=(ev.clientY-s.py)/k,snap=v=>Math.round(v/10)*10;
-   if(Math.abs(dx)+Math.abs(dy)>6)s.moved=true;if(!s.moved)return;
-   if(i.locked)return;
-   if(s.size){i.w=Math.max(100,Math.min(s.x+s.w,snap(s.w-dx)));i.x=s.x+s.w-i.w;i.h=Math.max(50,snap(s.h+dy))}
-   else{i.x=Math.max(0,Math.min(1200-i.w,snap(s.x+dx)));i.y=Math.max(0,snap(s.y+dy))}
+  ev=>{const k=$('stage').getBoundingClientRect().width/1200,dx=(ev.clientX-s.px)/k,dy=(ev.clientY-s.py)/k;
+   if(Math.abs(dx)+Math.abs(dy)>6)s.moved=true;if(!s.moved||i.locked)return;
+   const others=curPage().items.filter(o=>o!==i),xs=[],ys=[];
+   others.forEach(o=>{xs.push(o.x,o.x+o.w/2,o.x+o.w);ys.push(o.y,o.y+o.h/2,o.y+o.h)});
+   clearGuides();
+   if(s.size){ // the grip is at the bottom left; the right edge stays put
+    const right=s.x+s.w;let left=snapGrid(s.x+dx),bottom=snapGrid(s.y+s.h+dy);
+    const ax=nearest([s.x+dx],xs),ay=nearest([s.y+s.h+dy],ys);
+    if(ax)left=ax.l;if(ay)bottom=ay.l;
+    i.x=Math.max(0,Math.min(right-100,left));i.w=right-i.x;i.h=Math.max(50,bottom-s.y);
+    if(ax&&i.x===ax.l)guide(true,ax.l);if(ay&&i.y+i.h===ay.l)guide(false,ay.l);
+   }else{
+    const x=s.x+dx,y=s.y+dy,ax=nearest([x,x+i.w/2,x+i.w],xs),ay=nearest([y,y+i.h/2,y+i.h],ys);
+    const nx=ax?x+ax.d:snapGrid(x),ny=ay?y+ay.d:snapGrid(y);
+    i.x=Math.max(0,Math.min(1200-i.w,nx));i.y=Math.max(0,ny);
+    if(ax&&i.x===nx)guide(true,ax.l);if(ay&&i.y===ny)guide(false,ay.l);
+   }
    place()},
-  ()=>{if(s.moved){saveLayout();render()}else setTimeout(()=>props(i),50)});
+  ()=>{clearGuides();if(s.moved){saveLayout();render()}else setTimeout(()=>props(i),50)});
 }
 function open_(...nodes){const d=$('dlg'),c=h('button',{textContent:'إغلاق'});c.onclick=()=>d.close();d.replaceChildren(...nodes,c);if(!d.open)d.showModal()}
 function field(label,el){return h('label',{},h('span',{textContent:label}),el)}
@@ -644,7 +674,9 @@ function openDevicesDlg(){
 if(DESIGNER)$('devsBtn').onclick=openDevicesDlg;
 
 if(DESIGNER){
- $('send').onclick=sendToBoard;$('code').onclick=showCode;
+ $('send').onclick=sendToBoard;
+ $('gridBtn').onclick=()=>{grid.show=!grid.show;store.set('grid',grid);paintGrid()};
+ $('gridSize').onchange=()=>{grid.size=+$('gridSize').value;grid.show=true;store.set('grid',grid);paintGrid()};$('code').onclick=showCode;
  $('simMode').onclick=()=>{
   editing=!editing;
   $('simMode').textContent=editing?'تحرير':'تشغيل تجريبي';

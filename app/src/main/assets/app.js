@@ -1386,11 +1386,8 @@ function addItem(type) {
     right = Math.min(screen.right, work.right, innerWidth);
   var top = Math.max(bar, work.top, 0),
     bottom = Math.min(screen.bottom, work.bottom, innerHeight);
-  var snap = function snap(v) {
-    return Math.round(v / 10) * 10;
-  };
-  item.x = Math.max(0, Math.min(1200 - item.w, snap(((left + right) / 2 - stage.left) / k - item.w / 2)));
-  item.y = Math.max(0, snap(((top + bottom) / 2 - stage.top) / k - item.h / 2));
+  item.x = Math.max(0, Math.min(1200 - item.w, snapGrid(((left + right) / 2 - stage.left) / k - item.w / 2)));
+  item.y = Math.max(0, snapGrid(((top + bottom) / 2 - stage.top) / k - item.h / 2));
   page.items.push(item);
   saveLayout();
   subscribe();
@@ -1459,8 +1456,74 @@ function render() {
     }
     return e;
   })));
+  paintGrid();
   fit();
   refresh();
+}
+/* designer grid: visible lines, snapping, and alignment guides */
+var grid = DESIGNER ? Object.assign({
+  show: true,
+  size: 20
+}, store.get('grid', {})) : {
+  show: false,
+  size: 20
+};
+var snapGrid = function snapGrid(v) {
+  var g = grid.show ? grid.size : 10;
+  return Math.round(v / g) * g;
+};
+function paintGrid() {
+  if (!DESIGNER) return;
+  var st = $('stage'),
+    g = grid.size,
+    line = 'rgba(120,150,220,.22) 0,rgba(120,150,220,.22) 2px,transparent 2px,transparent ' + g + 'px';
+  st.style.backgroundImage = grid.show && editing ? "repeating-linear-gradient(to right,".concat(line, "),repeating-linear-gradient(to bottom,").concat(line, ")") : 'none';
+  $('gridBtn').className = grid.show ? 'on' : '';
+  $('gridSize').value = grid.size;
+}
+/* the closest line of another widget to one of our points, within 8 units */
+function nearest(points, lines) {
+  var best = null;
+  var _iterator6 = _createForOfIteratorHelper(points),
+    _step6;
+  try {
+    for (_iterator6.s(); !(_step6 = _iterator6.n()).done;) {
+      var p = _step6.value;
+      var _iterator7 = _createForOfIteratorHelper(lines),
+        _step7;
+      try {
+        for (_iterator7.s(); !(_step7 = _iterator7.n()).done;) {
+          var l = _step7.value;
+          var d = l - p;
+          if (Math.abs(d) <= 8 && (!best || Math.abs(d) < Math.abs(best.d))) best = {
+            d: d,
+            l: l
+          };
+        }
+      } catch (err) {
+        _iterator7.e(err);
+      } finally {
+        _iterator7.f();
+      }
+    }
+  } catch (err) {
+    _iterator6.e(err);
+  } finally {
+    _iterator6.f();
+  }
+  return best;
+}
+var clearGuides = function clearGuides() {
+  return _toConsumableArray(document.querySelectorAll('.guide')).forEach(function (g) {
+    return g.parentNode.removeChild(g);
+  });
+};
+function guide(vertical, at) {
+  var g = h('div', {
+    className: 'guide ' + (vertical ? 'v' : 'u')
+  });
+  g.style[vertical ? 'left' : 'top'] = at - 1 + 'px';
+  $('stage').appendChild(g);
 }
 function drag(e, grip, i, place) {
   var s = null;
@@ -1479,23 +1542,48 @@ function drag(e, grip, i, place) {
   }, function (ev) {
     var k = $('stage').getBoundingClientRect().width / 1200,
       dx = (ev.clientX - s.px) / k,
-      dy = (ev.clientY - s.py) / k,
-      snap = function snap(v) {
-        return Math.round(v / 10) * 10;
-      };
+      dy = (ev.clientY - s.py) / k;
     if (Math.abs(dx) + Math.abs(dy) > 6) s.moved = true;
-    if (!s.moved) return;
-    if (i.locked) return;
+    if (!s.moved || i.locked) return;
+    var others = curPage().items.filter(function (o) {
+        return o !== i;
+      }),
+      xs = [],
+      ys = [];
+    others.forEach(function (o) {
+      xs.push(o.x, o.x + o.w / 2, o.x + o.w);
+      ys.push(o.y, o.y + o.h / 2, o.y + o.h);
+    });
+    clearGuides();
     if (s.size) {
-      i.w = Math.max(100, Math.min(s.x + s.w, snap(s.w - dx)));
-      i.x = s.x + s.w - i.w;
-      i.h = Math.max(50, snap(s.h + dy));
+      // the grip is at the bottom left; the right edge stays put
+      var right = s.x + s.w;
+      var left = snapGrid(s.x + dx),
+        bottom = snapGrid(s.y + s.h + dy);
+      var ax = nearest([s.x + dx], xs),
+        ay = nearest([s.y + s.h + dy], ys);
+      if (ax) left = ax.l;
+      if (ay) bottom = ay.l;
+      i.x = Math.max(0, Math.min(right - 100, left));
+      i.w = right - i.x;
+      i.h = Math.max(50, bottom - s.y);
+      if (ax && i.x === ax.l) guide(true, ax.l);
+      if (ay && i.y + i.h === ay.l) guide(false, ay.l);
     } else {
-      i.x = Math.max(0, Math.min(1200 - i.w, snap(s.x + dx)));
-      i.y = Math.max(0, snap(s.y + dy));
+      var x = s.x + dx,
+        y = s.y + dy,
+        _ax = nearest([x, x + i.w / 2, x + i.w], xs),
+        _ay = nearest([y, y + i.h / 2, y + i.h], ys);
+      var nx = _ax ? x + _ax.d : snapGrid(x),
+        ny = _ay ? y + _ay.d : snapGrid(y);
+      i.x = Math.max(0, Math.min(1200 - i.w, nx));
+      i.y = Math.max(0, ny);
+      if (_ax && i.x === nx) guide(true, _ax.l);
+      if (_ay && i.y === ny) guide(false, _ay.l);
     }
     place();
   }, function () {
+    clearGuides();
     if (s.moved) {
       saveLayout();
       render();
@@ -2000,6 +2088,17 @@ function openDevicesDlg() {
 if (DESIGNER) $('devsBtn').onclick = openDevicesDlg;
 if (DESIGNER) {
   $('send').onclick = sendToBoard;
+  $('gridBtn').onclick = function () {
+    grid.show = !grid.show;
+    store.set('grid', grid);
+    paintGrid();
+  };
+  $('gridSize').onchange = function () {
+    grid.size = +$('gridSize').value;
+    grid.show = true;
+    store.set('grid', grid);
+    paintGrid();
+  };
   $('code').onclick = showCode;
   $('simMode').onclick = function () {
     editing = !editing;

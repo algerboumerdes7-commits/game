@@ -23,3 +23,6 @@ main#work{flex:1;min-height:0;overflow:auto;direction:ltr;display:flex;padding:1
 .editing .w.fresh{z-index:5;outline:6px solid #fff;animation:fresh .5s infinite alternate}
 .editing .w.panel.fresh{z-index:0}
 @keyframes fresh{to{outline-color:#22d3ee}}
+.seg select{border-radius:9px;margin:0 4px;padding:4px 6px}
+.guide{position:absolute;background:#ff3ea5;z-index:8;pointer-events:none}
+.guide.v{top:0;bottom:0;width:3px}.guide.u{left:0;right:0;height:3px}
