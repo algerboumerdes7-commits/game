@@ -3,4 +3,9 @@ android {
     namespace 'com.example.smarthome'
     compileSdk 34
     defaultConfig { applicationId 'com.example.smarthome'; minSdk 23; targetSdk 34; versionCode 1; versionName '1.0' }
+    // Development key kept in the repository so every build can update the installed app.
+    // It is public: create a private one before publishing the app.
+    signingConfigs {
+        debug { storeFile file('dev.keystore'); storePassword 'android'; keyAlias 'dev'; keyPassword 'android' }
+    }
 }
