@@ -1,12 +1,12 @@
-// ESP32-CAM (AI-Thinker): MJPEG stream at http://192.168.4.50:81/stream
-// Joins the network created by the main ESP32 (esp32/smarthome).
+// ESP32-CAM (AI-Thinker): MJPEG stream at http://192.168.43.50:81/stream
+// Joins the phone's hotspot.
 #include <WiFi.h>
 #include "esp_camera.h"
 #include "esp_http_server.h"
 
 const char *SSID = "SmartHome";
-const char *PASSWORD = "12345678";   // same as the main board
-IPAddress ip(192, 168, 4, 50), gateway(192, 168, 4, 1), mask(255, 255, 255, 0);
+const char *PASSWORD = "12345678";   // the hotspot password
+IPAddress ip(192, 168, 43, 50), gateway(192, 168, 43, 1), mask(255, 255, 255, 0);
 
 const int FLASH_PIN = 4;
 
@@ -143,7 +143,7 @@ void setup() {
   config.server_port = 81;
   config.ctrl_port += 1;
   if (httpd_start(&video, &config) == ESP_OK) addPage(video, "/stream", stream);
-  Serial.println("Stream: http://192.168.4.50:81/stream");
+  Serial.println("Stream: http://192.168.43.50:81/stream");
 }
 
 void loop() {

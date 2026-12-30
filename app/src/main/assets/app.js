@@ -70,11 +70,17 @@ var BOARDS = {
     adcMax: 1023
   }
 };
-/* the first board is the main one: it creates the network (192.168.4.1) and keeps the layout */
+/* the phone's hotspot is the network (Android 6: 192.168.43.1). The first board keeps the layout. */
+// addresses saved by earlier versions, when the main board created the network
+var moved = function moved(a) {
+  return a.replace(/192\.168\.4\.(\d+)/, function (m, n) {
+    return '192.168.43.' + (n === '1' ? 10 : n === '50' ? 50 : +n + 1);
+  });
+};
 var DEFAULT_DEVICES = [{
   id: 'dev1',
   name: 'لوحة 1',
-  ip: '192.168.4.1',
+  ip: '192.168.43.10',
   board: 'esp32'
 }];
 function cleanDevices(list) {
@@ -89,7 +95,7 @@ function cleanDevices(list) {
       var d = _step.value;
       if (!d) return 1; // continue
       var b = d.board && BOARDS[d.board] ? d.board : 'esp32';
-      var ip = String(d.ip || '192.168.4.1').replace(/[^0-9a-zA-Z.:-]/g, '').slice(0, 40) || '192.168.4.1';
+      var ip = moved(String(d.ip || '192.168.43.10').replace(/[^0-9a-zA-Z.:-]/g, '').slice(0, 40)) || '192.168.43.10';
       var name = String(d.name || 'لوحة').slice(0, 24) || 'لوحة';
       var id = String(d.id || 'dev_' + (out.length + 1)).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'dev_' + (out.length + 1);
       if (out.some(function (x) {
@@ -192,7 +198,7 @@ var mk = function mk(type, x, y) {
     off: '23:00',
     active: false
   }, type === 'camera' ? {
-    url: 'http://192.168.4.50:81/stream'
+    url: 'http://192.168.43.50:81/stream'
   } : {}), extra);
 };
 var mkPage = function mkPage(name) {
@@ -289,6 +295,7 @@ function cleanItems(list) {
         if (typeof x[_k] === 'string') i[_k] = x[_k].slice(0, _k === 'url' ? 200 : 60);
       }
       if (/^#[0-9a-fA-F]{6}$/.test(x.color)) i.color = x.color;
+      if (i.url) i.url = moved(i.url);
       i.active = x.active === true;
       i.locked = x.locked === true;
       out.push(i);
@@ -1874,12 +1881,6 @@ if (DESIGNER) $('add').onclick = function () {
     return b;
   })))));
 };
-var ipInput = function ipInput() {
-  return h('input', {
-    value: store.get('ip', '192.168.4.1'),
-    dir: 'ltr'
-  });
-};
 function codeBox() {
   var box = h('textarea', {
       rows: 5,
@@ -1976,7 +1977,7 @@ function sendToBoard() {
       return;
     }
     timer = setTimeout(function () {
-      return done('لم ترد اللوحة. تأكد من اتصالك بشبكتها ومن رفع الكود الجديد إليها');
+      return done('لم ترد اللوحة. تأكد من أن الحاسوب واللوحة متصلان بنقطة اتصال الهاتف، ومن رفع الكود الجديد');
     }, 6000);
     sock.onopen = function () {
       return sock.send(msg);
@@ -2078,7 +2079,7 @@ function openDevicesDlg() {
         var prevBoard = d.board;
         var prevMax = boardSpecFor(prevBoard).pwmMax;
         d.name = nameIn.value.trim() || 'لوحة ' + (idx + 1);
-        d.ip = ipIn.value.trim() || '192.168.4.1';
+        d.ip = ipIn.value.trim() || '192.168.43.10';
         d.board = bSel.value;
         var nextMax = boardSpecFor(d.board).pwmMax;
         if (prevMax !== nextMax) {
@@ -2163,11 +2164,11 @@ function openDevicesDlg() {
   addBtn.onclick = function () {
     if (devices.length >= 8) return;
     var n = devices.length + 1;
-    // other boards join the network with a fixed address: .10, .11, ...
+    // every board has a fixed address: .10, .11, ...
     var nd = {
       id: 'dev_' + Date.now().toString(36),
       name: 'لوحة ' + n,
-      ip: '192.168.4.' + (n + 8),
+      ip: '192.168.43.' + (n + 9),
       board: 'esp8266'
     };
     devices.push(nd);
@@ -2203,7 +2204,7 @@ function openDevicesDlg() {
   open_(h('h3', {
     textContent: 'إدارة اللوحات'
   }), h('div', {
-    textContent: 'اللوحة الأولى هي الرئيسية: تنشئ الشبكة وتحفظ التصميم. الباقي يتصل بها.'
+    textContent: 'كل اللوحات تتصل بنقطة اتصال الهاتف. اللوحة الأولى هي التي تحفظ التصميم.'
   }), listBox, addBtn, h('h3', {
     textContent: 'نقل عناصر الصفحة'
   }), h('div', {

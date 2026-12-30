@@ -7,8 +7,8 @@
 
 const char *LAYOUT_FILE = "/layout.json";
 
-const char *SSID = "SmartHome";
-const char *PASSWORD = "12345678";   // change this (8 characters or more)
+const char *SSID = "SmartHome";        // the hotspot name
+const char *PASSWORD = "12345678";   // the hotspot password; change both
 // Pins are GPIO numbers; the app uses the NodeMCU labels D1 D2 D5 D6 D7.
 const int DHT_PIN = 2;               // D4: DHT11 data pin
 const int HUMIDIFIER_PIN = 16;       // D0: on while humidity is below the target
@@ -16,9 +16,8 @@ const int HUMIDIFIER_PIN = 16;       // D0: on while humidity is below the targe
 struct Pin { int label; int gpio; };
 const Pin PINS[] = {{1, 5}, {2, 4}, {5, 14}, {6, 12}, {7, 13}};
 
-// The main board creates the network. Extra boards: false, and a fixed address.
-const bool MAIN_BOARD = true;
-IPAddress MY_IP(192, 168, 4, 10), GATEWAY(192, 168, 4, 1), MASK(255, 255, 255, 0);
+// The phone's hotspot is the network. The first board is .10; give each extra board .11, .12 ...
+IPAddress MY_IP(192, 168, 43, 10), GATEWAY(192, 168, 43, 1), MASK(255, 255, 255, 0);
 
 WebSocketsServer ws(81);
 DHT dht(DHT_PIN, DHT11);
@@ -82,15 +81,11 @@ void setup() {
   dht.begin();
   analogWriteRange(1023);
   if (!LittleFS.begin()) Serial.println("LittleFS failed");
-  if (MAIN_BOARD) {
-    WiFi.softAP(SSID, PASSWORD, 1, 0, 8);   // up to 8 clients
-    Serial.println(WiFi.softAPIP());        // 192.168.4.1
-  } else {
-    WiFi.mode(WIFI_STA);
-    WiFi.config(MY_IP, GATEWAY, MASK);
-    WiFi.setAutoReconnect(true);
-    WiFi.begin(SSID, PASSWORD);
-  }
+  WiFi.mode(WIFI_STA);
+  WiFi.config(MY_IP, GATEWAY, MASK);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(SSID, PASSWORD);              // keeps trying until the hotspot is on
+  Serial.println(MY_IP);
   ws.begin();
   ws.onEvent(onEvent);
 }

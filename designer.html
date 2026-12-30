@@ -126,15 +126,17 @@ const BOARDS={
   pwmMax:1023,adcMax:1023
  }
 };
-/* the first board is the main one: it creates the network (192.168.4.1) and keeps the layout */
-const DEFAULT_DEVICES=[{id:'dev1',name:'لوحة 1',ip:'192.168.4.1',board:'esp32'}];
+/* the phone's hotspot is the network (Android 6: 192.168.43.1). The first board keeps the layout. */
+// addresses saved by earlier versions, when the main board created the network
+const moved=a=>a.replace(/192\.168\.4\.(\d+)/,(m,n)=>'192.168.43.'+(n==='1'?10:n==='50'?50:+n+1));
+const DEFAULT_DEVICES=[{id:'dev1',name:'لوحة 1',ip:'192.168.43.10',board:'esp32'}];
 function cleanDevices(list){
  if(!Array.isArray(list)||!list.length)return DEFAULT_DEVICES.map(d=>({...d}));
  const out=[];
  for(const d of list.slice(0,8)){
   if(!d)continue;
   const b=d.board&&BOARDS[d.board]?d.board:'esp32';
-  const ip=String(d.ip||'192.168.4.1').replace(/[^0-9a-zA-Z.:-]/g,'').slice(0,40)||'192.168.4.1';
+  const ip=moved(String(d.ip||'192.168.43.10').replace(/[^0-9a-zA-Z.:-]/g,'').slice(0,40))||'192.168.43.10';
   const name=String(d.name||'لوحة').slice(0,24)||'لوحة';
   let id=String(d.id||('dev_'+(out.length+1))).replace(/[^a-zA-Z0-9_-]/g,'').slice(0,16)||('dev_'+(out.length+1));
   if(out.some(x=>x.id===id))id=id+'_'+(out.length+1);
@@ -179,7 +181,7 @@ const TYPES={
  camera:['كاميرا (بث مباشر)',400,320,'',null,'#ff4d5e']
 };
 let nextId=1;
-const mk=(type,x,y,extra={})=>{const devId=extra.devId||activeDevId,b=(getDev(devId)||activeDev()).board,t=TYPES[type],ch=boardChFor(b,type,t[3]);return{id:Date.now()+nextId++,devId,type,x,y,w:t[1],h:t[2],ch,color:t[5],name:t[0],min:0,max:type==='slider'?boardSpecFor(b).pwmMax:100,unit:'',limit:25,on:'18:00',off:'23:00',active:false,...(type==='camera'?{url:'http://192.168.4.50:81/stream'}:{}),...extra}};
+const mk=(type,x,y,extra={})=>{const devId=extra.devId||activeDevId,b=(getDev(devId)||activeDev()).board,t=TYPES[type],ch=boardChFor(b,type,t[3]);return{id:Date.now()+nextId++,devId,type,x,y,w:t[1],h:t[2],ch,color:t[5],name:t[0],min:0,max:type==='slider'?boardSpecFor(b).pwmMax:100,unit:'',limit:25,on:'18:00',off:'23:00',active:false,...(type==='camera'?{url:'http://192.168.43.50:81/stream'}:{}),...extra}};
 const mkPage=(name,items=[])=>({id:'p_'+(Date.now()+nextId++),name:String(name||'صفحة').slice(0,24),items});
 function preset(){return[
  mkPage('الرئيسية',[
@@ -210,6 +212,7 @@ function cleanItems(list){
   if(typeof x.devId==='string'&&x.devId)i.devId=x.devId.slice(0,16);
   for(const k of ['ch','name','unit','on','off','url'])if(typeof x[k]==='string')i[k]=x[k].slice(0,k==='url'?200:60);
   if(/^#[0-9a-fA-F]{6}$/.test(x.color))i.color=x.color;
+  if(i.url)i.url=moved(i.url);
   i.active=x.active===true;i.locked=x.locked===true;out.push(i);
  }
  return out;
@@ -688,7 +691,6 @@ function props(i){
  open_(h('h3',{textContent:t[0]}),...rows,h('div',{className:'w-actions'},ok,dup,snapBtn,del));
 }
 if(DESIGNER)$('add').onclick=()=>open_(h('h3',{textContent:'اختر عنصراً'}),h('div',{className:'pal'},...Object.keys(TYPES).map(k=>{const b=h('button',{textContent:TYPES[k][0]});b.onclick=()=>{$('dlg').close();addItem(k)};return b})));
-const ipInput=()=>h('input',{value:store.get('ip','192.168.4.1'),dir:'ltr'});
 function codeBox(){
  const box=h('textarea',{rows:5,dir:'ltr',placeholder:'SH1:...'}),note=h('div'),ok=h('button',{textContent:'تطبيق الرمز'});
  ok.onclick=()=>{const obj=fromCode(box.value);if(!obj){note.textContent='الرمز غير صحيح أو ناقص';return}$('dlg').close();apply(obj)};
@@ -713,7 +715,7 @@ function sendToBoard(){
   let sock,timer;
   const done=text=>{clearTimeout(timer);ok.disabled=false;note.textContent=text;if(sock){sock.onerror=sock.onmessage=null;sock.close()}};
   try{sock=new WebSocket(/:\d+$/.test(host)?'ws://'+host+'/':'ws://'+host+':81/')}catch(e){done('عنوان غير صحيح');return}
-  timer=setTimeout(()=>done('لم ترد اللوحة. تأكد من اتصالك بشبكتها ومن رفع الكود الجديد إليها'),6000);
+  timer=setTimeout(()=>done('لم ترد اللوحة. تأكد من أن الحاسوب واللوحة متصلان بنقطة اتصال الهاتف، ومن رفع الكود الجديد'),6000);
   sock.onopen=()=>sock.send(msg);
   sock.onerror=()=>done('تعذر الاتصال باللوحة');
   sock.onmessage=e=>{if(e.data==='SAVED')done('✔ حُفظ التصميم في اللوحة');else if(e.data==='SAVEFAIL')done('لم تستطع اللوحة حفظ التصميم')};
@@ -753,7 +755,7 @@ function openDevicesDlg(){
     const prevBoard=d.board;
     const prevMax=boardSpecFor(prevBoard).pwmMax;
     d.name=nameIn.value.trim()||('لوحة '+(idx+1));
-    d.ip=ipIn.value.trim()||'192.168.4.1';
+    d.ip=ipIn.value.trim()||'192.168.43.10';
     d.board=bSel.value;
     const nextMax=boardSpecFor(d.board).pwmMax;
     if(prevMax!==nextMax){
@@ -794,8 +796,8 @@ function openDevicesDlg(){
  addBtn.onclick=()=>{
   if(devices.length>=8)return;
   const n=devices.length+1;
-  // other boards join the network with a fixed address: .10, .11, ...
-  const nd={id:'dev_'+Date.now().toString(36),name:'لوحة '+n,ip:'192.168.4.'+(n+8),board:'esp8266'};
+  // every board has a fixed address: .10, .11, ...
+  const nd={id:'dev_'+Date.now().toString(36),name:'لوحة '+n,ip:'192.168.43.'+(n+9),board:'esp8266'};
   devices.push(nd);activeDevId=nd.id;saveLayout();
   saveDevices();redraw();renderDevs();render();
  };
@@ -812,7 +814,7 @@ function openDevicesDlg(){
   });
   saveLayout();$('dlg').close();render();
  };
- open_(h('h3',{textContent:'إدارة اللوحات'}),h('div',{textContent:'اللوحة الأولى هي الرئيسية: تنشئ الشبكة وتحفظ التصميم. الباقي يتصل بها.'}),listBox,addBtn,h('h3',{textContent:'نقل عناصر الصفحة'}),h('div',{className:'dev-row'},moveSel,moveBtn));
+ open_(h('h3',{textContent:'إدارة اللوحات'}),h('div',{textContent:'كل اللوحات تتصل بنقطة اتصال الهاتف. اللوحة الأولى هي التي تحفظ التصميم.'}),listBox,addBtn,h('h3',{textContent:'نقل عناصر الصفحة'}),h('div',{className:'dev-row'},moveSel,moveBtn));
 }
 if(DESIGNER)$('devsBtn').onclick=openDevicesDlg;
 
