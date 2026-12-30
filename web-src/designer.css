@@ -19,3 +19,6 @@ main#work{flex:1;min-height:0;overflow:auto;direction:ltr;display:flex;padding:1
 #bar{position:sticky;top:0;height:90px;line-height:90px;padding:0 24px;font-size:34px;font-weight:bold;color:#22d3ee;background:#05070f;z-index:9}
 #stage{overflow:hidden}
 .editing .w>.grip{width:22px;height:22px;opacity:.85}
+.editing .w.fresh{z-index:5;outline:6px solid #fff;animation:fresh .5s infinite alternate}
+.editing .w.panel.fresh{z-index:0}
+@keyframes fresh{to{outline-color:#22d3ee}}

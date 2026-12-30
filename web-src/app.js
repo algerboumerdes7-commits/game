@@ -198,6 +198,18 @@ function fit(){
 }
 function setZoom(z){zoom=z===null?null:Math.max(.2,Math.min(2.5,z));fit();refresh()}
 const zoomNow=()=>$('phone').getBoundingClientRect().width/$('phone').offsetWidth;
+/* put a new widget in the middle of what is visible now, whatever was scrolled or zoomed */
+function addItem(type){
+ const item=mk(type,0,0),stage=$('stage').getBoundingClientRect(),screen=$('screen').getBoundingClientRect(),work=$('work').getBoundingClientRect();
+ const k=stage.width/1200,bar=$('bar').getBoundingClientRect().bottom;
+ const left=Math.max(screen.left,work.left,0),right=Math.min(screen.right,work.right,innerWidth);
+ const top=Math.max(bar,work.top,0),bottom=Math.min(screen.bottom,work.bottom,innerHeight);
+ const snap=v=>Math.round(v/10)*10;
+ item.x=Math.max(0,Math.min(1200-item.w,snap(((left+right)/2-stage.left)/k-item.w/2)));
+ item.y=Math.max(0,snap(((top+bottom)/2-stage.top)/k-item.h/2));
+ items.push(item);saveLayout();subscribe();render();
+ const el=$('stage').lastChild;el.classList.add('fresh');setTimeout(()=>el.classList.remove('fresh'),3000);
+}
 function setView(v){view=v;zoom=null;$('screen').scrollTop=0;fit();refresh()}
 function render(){
  updaters=[];const st=$('stage');st.className=editing?'editing':'';
@@ -235,7 +247,7 @@ function props(i){
  del.onclick=()=>{items=items.filter(x=>x!==i);saveLayout();$('dlg').close();render()};
  open_(h('h3',{textContent:t[0]}),...rows,ok,del);
 }
-if(DESIGNER)$('add').onclick=()=>open_(h('h3',{textContent:'اختر عنصراً'}),h('div',{className:'pal'},...Object.keys(TYPES).map(k=>{const b=h('button',{textContent:TYPES[k][0]});b.onclick=()=>{const t=TYPES[k];items.push(mk(k,Math.round((1200-t[1])/20)*10,Math.round($('screen').scrollTop/previewScale()/10)*10+20));saveLayout();$('dlg').close();subscribe();render()};return b})));
+if(DESIGNER)$('add').onclick=()=>open_(h('h3',{textContent:'اختر عنصراً'}),h('div',{className:'pal'},...Object.keys(TYPES).map(k=>{const b=h('button',{textContent:TYPES[k][0]});b.onclick=()=>{const t=TYPES[k];$('dlg').close();addItem(k)};return b})));
 const ipInput=()=>h('input',{value:store.get('ip','192.168.4.1'),dir:'ltr'});
 function codeBox(){
  const box=h('textarea',{rows:5,dir:'ltr',placeholder:'SH1:...'}),note=h('div'),ok=h('button',{textContent:'تطبيق الرمز'});

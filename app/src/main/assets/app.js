@@ -761,6 +761,33 @@ function setZoom(z) {
 var zoomNow = function zoomNow() {
   return $('phone').getBoundingClientRect().width / $('phone').offsetWidth;
 };
+/* put a new widget in the middle of what is visible now, whatever was scrolled or zoomed */
+function addItem(type) {
+  var item = mk(type, 0, 0),
+    stage = $('stage').getBoundingClientRect(),
+    screen = $('screen').getBoundingClientRect(),
+    work = $('work').getBoundingClientRect();
+  var k = stage.width / 1200,
+    bar = $('bar').getBoundingClientRect().bottom;
+  var left = Math.max(screen.left, work.left, 0),
+    right = Math.min(screen.right, work.right, innerWidth);
+  var top = Math.max(bar, work.top, 0),
+    bottom = Math.min(screen.bottom, work.bottom, innerHeight);
+  var snap = function snap(v) {
+    return Math.round(v / 10) * 10;
+  };
+  item.x = Math.max(0, Math.min(1200 - item.w, snap(((left + right) / 2 - stage.left) / k - item.w / 2)));
+  item.y = Math.max(0, snap(((top + bottom) / 2 - stage.top) / k - item.h / 2));
+  items.push(item);
+  saveLayout();
+  subscribe();
+  render();
+  var el = $('stage').lastChild;
+  el.classList.add('fresh');
+  setTimeout(function () {
+    return el.classList.remove('fresh');
+  }, 3000);
+}
 function setView(v) {
   view = v;
   zoom = null;
@@ -938,11 +965,8 @@ if (DESIGNER) $('add').onclick = function () {
     });
     b.onclick = function () {
       var t = TYPES[k];
-      items.push(mk(k, Math.round((1200 - t[1]) / 20) * 10, Math.round($('screen').scrollTop / previewScale() / 10) * 10 + 20));
-      saveLayout();
       $('dlg').close();
-      subscribe();
-      render();
+      addItem(k);
     };
     return b;
   })))));
