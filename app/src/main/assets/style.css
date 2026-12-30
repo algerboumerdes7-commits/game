@@ -46,3 +46,17 @@ dialog label>span{margin-left:10px}
 .pal{display:flex;flex-wrap:wrap;max-width:560px}.pal button{width:23%;margin:1%}
 textarea{width:100%;font:12px monospace;color:#e8eefc;background:#101a33;border:1px solid #2a3a66;border-radius:9px;-webkit-user-select:text;user-select:text}
 table{width:100%;border-collapse:collapse;text-align:center}td,th{border-bottom:1px solid #2a3a66;padding:4px 12px}
+#tabs{display:flex;align-items:center;overflow-x:auto;padding:6px 10px;background:#070c1c;border-bottom:1px solid #1d2b52}
+.tab{flex:none;margin:0 4px;font-size:18px;white-space:nowrap}
+.tab.on{border-color:#22d3ee;color:#22d3ee;font-weight:bold}
+.tab .tedit{font-size:14px;opacity:.75;margin-right:8px}
+.tab.add{border-style:dashed;border-color:#22d3ee;color:#22d3ee}
+#devs{display:flex;flex-wrap:wrap}
+.dev-pill{font-size:12px;padding:2px 8px;margin:0 3px;border-radius:999px}
+.dev-pill.ok{border-color:#4ade80;color:#4ade80}.dev-pill.bad{border-color:#ff4d5e;color:#ff4d5e}
+.w .devtag{position:absolute;top:6px;left:10px;font-size:11px;padding:1px 6px;border-radius:6px;background:rgba(15,23,42,.85);color:#94a3b8}
+.dev-row{display:flex;align-items:center;margin:6px 0;flex-wrap:wrap}.dev-row>*{margin:2px 3px}
+.w.locked{outline:1px solid rgba(251,191,36,.55)}
+.w-actions{display:flex;flex-wrap:wrap;margin-top:6px}.w-actions button{margin:3px}
+.dev-meta{font-size:11px;color:#8b98bd}
+.mode-pill{border-color:#22d3ee;color:#22d3ee}

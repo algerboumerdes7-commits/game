@@ -5,75 +5,165 @@ const DESIGNER=!!window.DESIGNER;
 const h=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
-const OUT=[5,13,14,16,17,18,19,21,22,23,25,26,27,32,33].map(n=>'D'+n);
-const PWM=OUT.map(c=>'P'+c.slice(1));
-const IN=['TEMP','HUM',...[32,33,34,35,36,39].map(n=>'A'+n)];
+const BOARDS={
+ esp32:{
+  label:'ESP32',
+  out:[5,13,14,16,17,18,19,21,22,23,25,26,27,32,33].map(n=>'D'+n),
+  pwm:[5,13,14,16,17,18,19,21,22,23,25,26,27,32,33].map(n=>'P'+n),
+  in:['TEMP','HUM',...[32,33,34,35,36,39].map(n=>'A'+n)],
+  pwmMax:255,adcMax:4095
+ },
+ esp8266:{
+  label:'ESP8266',
+  out:['D1','D2','D5','D6','D7'],
+  pwm:['P1','P2','P5','P6','P7'],
+  in:['TEMP','HUM','A0'],
+  pwmMax:1023,adcMax:1023
+ }
+};
+/* the first board is the main one: it creates the network (192.168.4.1) and keeps the layout */
+const DEFAULT_DEVICES=[{id:'dev1',name:'لوحة 1',ip:'192.168.4.1',board:'esp32'}];
+function cleanDevices(list){
+ if(!Array.isArray(list)||!list.length)return DEFAULT_DEVICES.map(d=>({...d}));
+ const out=[];
+ for(const d of list.slice(0,8)){
+  if(!d)continue;
+  const b=d.board&&BOARDS[d.board]?d.board:'esp32';
+  const ip=String(d.ip||'192.168.4.1').replace(/[^0-9a-zA-Z.:-]/g,'').slice(0,40)||'192.168.4.1';
+  const name=String(d.name||'لوحة').slice(0,24)||'لوحة';
+  let id=String(d.id||('dev_'+(out.length+1))).replace(/[^a-zA-Z0-9_-]/g,'').slice(0,16)||('dev_'+(out.length+1));
+  if(out.some(x=>x.id===id))id=id+'_'+(out.length+1);
+  out.push({id,name,ip,board:b});
+ }
+ return out.length?out:DEFAULT_DEVICES.map(d=>({...d}));
+}
+let devices=cleanDevices(store.get('devices',DEFAULT_DEVICES));
+let activeDevId=devices[0].id;
+const getDev=id=>devices.find(d=>d.id===id)||devices[0];
+const activeDev=()=>getDev(activeDevId);
+const boardSpecFor=b=>BOARDS[b]||BOARDS.esp32;
+const boardOutFor=b=>boardSpecFor(b).out;
+const boardPwmFor=b=>boardSpecFor(b).pwm;
+const boardInFor=b=>boardSpecFor(b).in;
+const boardChFor=(b,type,ch)=>{
+ const s=boardSpecFor(b);
+ if(type==='switch'||type==='push'||type==='schedule')return s.out.includes(ch)?ch:s.out[0];
+ if(type==='slider'||type==='fan')return s.pwm.includes(ch)?ch:s.pwm[0];
+ if(type==='gauge'||type==='bar'||type==='value'||type==='led'||type==='alarm'||type==='data'||type==='chart')return s.in.includes(ch)?ch:s.in[0];
+ return ch;
+};
+const saveDevices=()=>store.set('devices',devices);
 // type: [palette name, width, height, default channel, channel list, colour]
 const TYPES={
  panel:['إطار قسم',390,320,'',null,'#fbbf24'],
- switch:['مفتاح',360,75,'D23',OUT,'#22d3ee'],
- push:['زر ضغط',180,100,'D22',OUT,'#22d3ee'],
- slider:['منزلق PWM',300,100,'P21',PWM,'#22d3ee'],
- fan:['مستويات المروحة',180,260,'P5',PWM,'#a855f7'],
- gauge:['عداد دائري',210,260,'TEMP',IN,'#fbbf24'],
+ switch:['مفتاح',360,75,'D23',boardOutFor('esp32'),'#22d3ee'],
+ push:['زر ضغط',180,100,'D22',boardOutFor('esp32'),'#22d3ee'],
+ slider:['منزلق PWM',300,100,'P21',boardPwmFor('esp32'),'#22d3ee'],
+ fan:['مستويات المروحة',180,260,'P5',boardPwmFor('esp32'),'#a855f7'],
+ gauge:['عداد دائري',210,260,'TEMP',boardInFor('esp32'),'#fbbf24'],
  knob:['ضبط الرطوبة',210,260,'HSET',['HSET'],'#a855f7'],
- bar:['مقياس عمودي',170,260,'HUM',IN,'#fb923c'],
- value:['بطاقة قيمة',285,110,'TEMP',IN,'#3b82f6'],
- led:['لمبة مؤشر',150,110,'A34',IN,'#4ade80'],
- alarm:['إنذار',285,110,'TEMP',IN,'#ff4d5e'],
- data:['سجل البيانات',285,110,'TEMP',IN,'#fb923c'],
- chart:['رسم بياني',690,310,'TEMP',IN,'#3b82f6'],
+ bar:['مقياس عمودي',170,260,'HUM',boardInFor('esp32'),'#fb923c'],
+ value:['بطاقة قيمة',285,110,'TEMP',boardInFor('esp32'),'#3b82f6'],
+ led:['لمبة مؤشر',150,110,'A34',boardInFor('esp32'),'#4ade80'],
+ alarm:['إنذار',285,110,'TEMP',boardInFor('esp32'),'#ff4d5e'],
+ data:['سجل البيانات',285,110,'TEMP',boardInFor('esp32'),'#fb923c'],
+ chart:['رسم بياني',690,310,'TEMP',boardInFor('esp32'),'#3b82f6'],
  list:['مراقبة الحديقة',480,160,'',null,'#4ade80'],
- schedule:['جدولة',240,140,'D26',OUT,'#a855f7'],
+ schedule:['جدولة',240,140,'D26',boardOutFor('esp32'),'#a855f7'],
  label:['عنوان',300,50,'',null,'#e8eefc'],
  camera:['كاميرا (بث مباشر)',400,320,'',null,'#ff4d5e']
 };
 let nextId=1;
-const mk=(type,x,y,extra={})=>{const t=TYPES[type];return{id:Date.now()+nextId++,type,x,y,w:t[1],h:t[2],ch:t[3],color:t[5],name:t[0],min:0,max:type==='slider'?255:100,unit:'',limit:25,on:'18:00',off:'23:00',active:false,...(type==='camera'?{url:'http://192.168.4.50:81/stream'}:{}),...extra}};
+const mk=(type,x,y,extra={})=>{const devId=extra.devId||activeDevId,b=(getDev(devId)||activeDev()).board,t=TYPES[type],ch=boardChFor(b,type,t[3]);return{id:Date.now()+nextId++,devId,type,x,y,w:t[1],h:t[2],ch,color:t[5],name:t[0],min:0,max:type==='slider'?boardSpecFor(b).pwmMax:100,unit:'',limit:25,on:'18:00',off:'23:00',active:false,...(type==='camera'?{url:'http://192.168.4.50:81/stream'}:{}),...extra}};
+const mkPage=(name,items=[])=>({id:'p_'+(Date.now()+nextId++),name:String(name||'صفحة').slice(0,24),items});
 function preset(){return[
- mk('panel',810,10,{name:'التحكم في المنزل',h:330}),
- mk('switch',825,55,{name:'غرفة المعيشة',ch:'D23'}),mk('switch',825,145,{name:'غرفة النوم',ch:'D22'}),mk('switch',825,235,{name:'الغرفة 1',ch:'D19'}),
- mk('panel',410,10,{name:'التحكم في الحرارة',h:330}),
- mk('gauge',590,60,{name:'الحرارة',unit:'°C'}),mk('bar',420,60,{name:'الرطوبة',unit:'%'}),
- mk('panel',10,10,{name:'التحكم الخارجي',h:330,color:'#a855f7'}),
- mk('fan',210,60,{name:'المروحة'}),mk('knob',20,60,{name:'الرطوبة المطلوبة',unit:'%',w:180}),
- mk('value',905,355,{name:'الحرارة',unit:'°C'}),mk('alarm',610,355,{name:'إنذار الحرارة',unit:'°C'}),
- mk('data',315,355,{name:'بيانات الحرارة'}),mk('value',10,355,{name:'الرطوبة',ch:'HUM',unit:'%',color:'#a855f7'}),
- mk('chart',500,480,{name:'سجل الحرارة'}),mk('list',10,480,{name:'مراقبة الحديقة'}),
- mk('switch',250,650,{name:'الإنارة الخارجية',ch:'D26',w:240,h:140,color:'#ff4d5e'}),mk('schedule',10,650,{name:'جدولة الإنارة',w:230})
+ mkPage('الرئيسية',[
+  mk('panel',810,10,{name:'التحكم في المنزل',h:330}),
+  mk('switch',825,55,{name:'غرفة المعيشة',ch:'D23'}),mk('switch',825,145,{name:'غرفة النوم',ch:'D22'}),mk('switch',825,235,{name:'الغرفة 1',ch:'D19'}),
+  mk('panel',410,10,{name:'التحكم في الحرارة',h:330}),
+  mk('gauge',590,60,{name:'الحرارة',unit:'°C'}),mk('bar',420,60,{name:'الرطوبة',unit:'%'}),
+  mk('panel',10,10,{name:'التحكم الخارجي',h:330,color:'#a855f7'}),
+  mk('fan',210,60,{name:'المروحة'}),mk('knob',20,60,{name:'الرطوبة المطلوبة',unit:'%',w:180}),
+  mk('value',905,355,{name:'الحرارة',unit:'°C'}),mk('alarm',610,355,{name:'إنذار الحرارة',unit:'°C'}),
+  mk('data',315,355,{name:'بيانات الحرارة'}),mk('value',10,355,{name:'الرطوبة',ch:'HUM',unit:'%',color:'#a855f7'}),
+  mk('chart',500,480,{name:'سجل الحرارة'}),mk('list',10,480,{name:'مراقبة الحديقة'}),
+  mk('switch',250,650,{name:'الإنارة الخارجية',ch:'D26',w:240,h:140,color:'#ff4d5e'}),mk('schedule',10,650,{name:'جدولة الإنارة',w:230})
+ ]),
+ mkPage('الكاميرات',[
+  mk('camera',330,30,{name:'كاميرا المدخل',w:540,h:400})
+ ])
 ]}
 
 /* a layout comes from the network or a pasted code, so check every field */
-function clean(list){
+function cleanItems(list){
  if(!Array.isArray(list)||list.length>100)return null;
  const out=[];
  for(const x of list){
   if(!x||!Object.prototype.hasOwnProperty.call(TYPES,x.type))return null;
   const i=mk(x.type,0,0);
   for(const k of ['id','x','y','w','h','min','max','limit'])if(typeof x[k]==='number'&&isFinite(x[k]))i[k]=x[k];
+  if(typeof x.devId==='string'&&x.devId)i.devId=x.devId.slice(0,16);
   for(const k of ['ch','name','unit','on','off','url'])if(typeof x[k]==='string')i[k]=x[k].slice(0,k==='url'?200:60);
   if(/^#[0-9a-fA-F]{6}$/.test(x.color))i.color=x.color;
-  i.active=x.active===true;out.push(i);
+  i.active=x.active===true;i.locked=x.locked===true;out.push(i);
  }
  return out;
 }
-/* one layout for both orientations: it is 1200 units wide and scaled to the screen.
-   {items:[...]} from an earlier version is accepted too. */
-const parse=data=>clean(Array.isArray(data)?data:data&&data.items);
-const toCode=()=>'SH1:'+btoa(unescape(encodeURIComponent(JSON.stringify(items))));
-function fromCode(code){
- try{const t=code.replace(/\s+/g,'');if(t.slice(0,4)!=='SH1:')return null;return parse(JSON.parse(decodeURIComponent(escape(atob(t.slice(4))))))}catch(e){return null}
+function parseLayout(data){
+ if(!data)return null;
+ const boards=Array.isArray(data.devices)&&data.devices.length?cleanDevices(data.devices):null;
+ const list=boards||devices;
+ const items=source=>{
+  const its=cleanItems(source);
+  if(its)its.forEach(i=>{if(!list.some(d=>d.id===i.devId))i.devId=list[0].id});
+  return its;
+ };
+ const one=its=>its?{devices:boards,pages:[mkPage('الرئيسية',its)]}:null;
+ if(Array.isArray(data))return one(items(data));
+ if(Array.isArray(data.pages)&&data.pages.length&&data.pages.length<=12){
+  const out=[];
+  for(const p of data.pages){
+   if(!p||!Array.isArray(p.items))return null;
+   const its=items(p.items);if(!its)return null;
+   out.push({id:typeof p.id==='string'&&p.id?p.id.slice(0,24):'p_'+(Date.now()+nextId++),name:typeof p.name==='string'&&p.name.trim()?p.name.trim().slice(0,24):'صفحة',items:its});
+  }
+  return{devices:boards,pages:out};
+ }
+ return Array.isArray(data.items)?one(items(data.items)):null;
 }
-function apply(list){items=list;saveLayout();render();subscribe()}
+const packed=()=>({v:3,devices,pages});
+const allItems=()=>pages.flatMap(p=>p.items);
+const curPage=()=>pages.find(p=>p.id===activePageId)||pages[0];
+const toCode=()=>'SH1:'+btoa(unescape(encodeURIComponent(JSON.stringify(packed()))));
+function fromCode(code){
+ try{const t=code.replace(/\s+/g,'');if(t.slice(0,4)!=='SH1:')return null;return parseLayout(JSON.parse(decodeURIComponent(escape(atob(t.slice(4))))))}catch(e){return null}
+}
+/* drop every connection, then connect to the current list of boards */
+function reconnect(){
+ for(const id of Object.keys(sockets)){sockets[id].onclose=null;sockets[id].close();delete sockets[id]}
+ for(const id of Object.keys(retries))clearTimeout(retries[id]);
+ for(const id of Object.keys(devStatus))delete devStatus[id];
+ if(!DESIGNER)connect();
+}
+function apply(data){
+ if(!data||!data.pages||!data.pages.length)return;
+ const changed=!!data.devices&&JSON.stringify(data.devices)!==JSON.stringify(devices);
+ if(changed){devices=data.devices;if(!devices.some(d=>d.id===activeDevId))activeDevId=devices[0].id;saveDevices()}
+ pages=data.pages;if(!pages.some(p=>p.id===activePageId))activePageId=pages[0].id;
+ saveLayout();render();
+ if(changed)reconnect();else subscribe();
+}
 
 // an earlier designer kept a separate portrait design; prefer the landscape one
 let saved=store.get('layout',null);
 if(saved&&saved.o==='p')saved=store.get('layout_l',saved);
-let items=parse(saved)||preset(),editing=DESIGNER,demo=DESIGNER||store.get('demo',true),ws=null,retry;
+const initial=parseLayout(saved);
+if(initial&&initial.devices){devices=initial.devices;activeDevId=devices[0].id}
+let pages=(initial&&initial.pages)||preset(),activePageId=pages[0].id,editing=DESIGNER,demo=DESIGNER||store.get('demo',true);
 let view='l'; // designer preview frame only
 const values={},outputs=store.get('outputs',{});
 let hist=demo?{}:store.get('history',{}),lastSave=0,updaters=[];
-const saveLayout=()=>store.set('layout',items);
+const saveLayout=()=>store.set('layout',packed());
 
 /* touch and mouse fallback for WebViews without pointer events */
 function gesture(el,down,move,up){
@@ -100,29 +190,74 @@ function paint(c){
 .${k} .led.on{box-shadow:0 0 24px ${c}}`}));
  return k;
 }
-/* ---------- connection ---------- */
-function status(text,ok){$('state').textContent=text;$('state').style.color=ok?'#4ade80':'#ff4d5e'}
-function send(msg){if(ws&&ws.readyState===1)ws.send(msg)}
-function subscribe(){items.forEach(i=>{if(/^A\d+$/.test(i.ch))send('R '+i.ch)})}
-function connect(){
- clearTimeout(retry);if(ws){ws.onclose=null;ws.close();ws=null}
- if(demo){status('وضع تجريبي',true);return}
- status('جارٍ الاتصال…');
- try{ws=new WebSocket('ws://'+store.get('ip','192.168.4.1')+':81/')}catch(e){status('عنوان غير صحيح');return}
- ws.onopen=()=>{status('متصل',true);send('GET_LAYOUT');subscribe();for(const k in outputs)send(k+'='+outputs[k])};
- ws.onmessage=e=>{const text=String(e.data);
-  if(text.slice(0,7)==='LAYOUT='){let list=null;try{list=parse(JSON.parse(text.slice(7)))}catch(err){}if(list)apply(list);return}
-  const m=text.match(/^(\w+)=(-?[\d.]+)$/);if(m)receive(m[1],+m[2])};
- ws.onclose=()=>{status('غير متصل');for(const k in values)if(!(k in outputs))delete values[k];refresh();retry=setTimeout(connect,3000)};
+/* ---------- multi-board connection ---------- */
+const sockets={},retries={},devStatus={},devLastSeen={},devFails={};
+const keyOf=(devId,ch)=>(devId||activeDevId)+'::'+ch;
+function renderDevs(){
+ const box=$('devs');if(!box)return;
+ box.replaceChildren(...devices.map(d=>{
+  const st=demo?'تجريبي':(devStatus[d.id]||'غير متصل');
+  const ok=demo||st==='متصل';
+  const bLabel=d.board.toUpperCase();
+  const pill=h('button',{className:'dev-pill '+(ok?'ok':'bad')+(d.id===activeDevId?' on':''),textContent:`${d.name} · ${bLabel} (${st})`,title:`${d.ip} - ${bLabel}`});
+  pill.onclick=()=>{activeDevId=d.id;renderDevs();if(DESIGNER)render()};
+  return pill;
+ }));
 }
-function output(ch,v){if(DESIGNER)return;outputs[ch]=v;store.set('outputs',outputs);send(ch+'='+v);refresh()}
-function receive(ch,v){
- values[ch]=v;const a=hist[ch]||(hist[ch]=[]),now=Date.now();
- if(!a.length||now-a[a.length-1][0]>=(demo?1000:30000)){a.push([now,v]);if(a.length>2880)a.shift()}
- if(!demo&&now-lastSave>30000){lastSave=now;store.set('history',history)}
+function status(text,ok){renderDevs()}
+function sendTo(devId,msg){const s=sockets[devId];if(s&&s.readyState===1)s.send(msg)}
+function send(msg){sendTo(activeDevId,msg)}
+function subscribe(){
+ if(DESIGNER)return;
+ allItems().forEach(i=>{const did=i.devId||activeDevId;if(/^A\d+$/.test(i.ch))sendTo(did,'R '+i.ch)});
+}
+function connectDev(d){
+ clearTimeout(retries[d.id]);
+ if(sockets[d.id]){sockets[d.id].onclose=null;sockets[d.id].close();delete sockets[d.id]}
+ if(demo){devStatus[d.id]='تجريبي';renderDevs();return}
+ devStatus[d.id]='جارٍ الاتصال…';renderDevs();
+ let sock;
+ const wsUrl=/:\d+$/.test(d.ip)?'ws://'+d.ip+'/':'ws://'+d.ip+':81/';try{sock=new WebSocket(wsUrl)}catch(e){devStatus[d.id]='عنوان غير صحيح';renderDevs();return}
+ sockets[d.id]=sock;
+ sock.onopen=()=>{devFails[d.id]=0;devLastSeen[d.id]=Date.now();
+  devStatus[d.id]='متصل';renderDevs();
+  if(d.id===devices[0].id)sock.send('GET_LAYOUT');
+  allItems().filter(i=>(i.devId||activeDevId)===d.id&&/^A\d+$/.test(i.ch)).forEach(i=>sendTo(d.id,'R '+i.ch));
+  for(const k in outputs){const idx=k.indexOf('::');if(idx>0&&k.slice(0,idx)===d.id)sendTo(d.id,k.slice(idx+2)+'='+outputs[k])}
+ };
+ sock.onmessage=e=>{
+  const text=String(e.data);
+  if(text.slice(0,7)==='LAYOUT='){if(d.id!==devices[0].id)return;let obj=null;try{obj=parseLayout(JSON.parse(text.slice(7)))}catch(err){}if(obj)apply(obj);return}
+  const m=text.match(/^(\w+)=(-?[\d.]+)$/);if(m)receive(m[1],+m[2],d.id);
+ };
+ sock.onclose=()=>{
+  devStatus[d.id]='غير متصل';renderDevs();
+  for(const k in values){if(k.startsWith(d.id+'::')&&!(k in outputs))delete values[k]}
+  refresh();
+  devFails[d.id]=(devFails[d.id]||0)+1;
+  const delay=Math.min(30000,3000*Math.pow(2,Math.min(4,devFails[d.id]-1)));
+  retries[d.id]=setTimeout(()=>connectDev(d),delay);
+ };
+}
+function connect(){devices.forEach(connectDev);renderDevs()}
+function output(ch,v,devId){
+ if(DESIGNER){if(!editing){outputs[keyOf(devId,ch)]=v;refresh()}return}
+ const did=devId||activeDevId;
+ devLastSeen[did]=Date.now();
+ const k=keyOf(did,ch);
+ outputs[k]=v;store.set('outputs',outputs);sendTo(did,ch+'='+v);refresh();
+}
+function receive(ch,v,devId){
+ const did=devId||activeDevId;
+ const k=keyOf(did,ch);
+ values[k]=v;
+ const a=hist[k]||(hist[k]=[]),now=Date.now();
+ if(!a.length||now-a[a.length-1][0]>=(demo?1000:30000)){a.push([now,v]);if(a.length>1440)a.shift()}
+ if(!demo&&now-lastSave>30000){lastSave=now;store.set('history',hist)}
  refresh();
 }
-const val=ch=>ch in values?values[ch]:ch in outputs?outputs[ch]:null;
+const valFor=(devId,ch)=>{const k=keyOf(devId,ch);return k in values?values[k]:k in outputs?outputs[k]:null};
+const val=ch=>valFor(activeDevId,ch);
 const fmt=v=>v===null?'—':Number.isInteger(v)?String(v):v.toFixed(1);
 function refresh(){updaters.forEach(f=>f())}
 
@@ -184,7 +319,7 @@ function camera(i,b){
    rotate();img.style.display='';img.src=i.url+(i.url.indexOf('?')<0?'?':'&')+'t='+Date.now();
   });
  };
- const show=()=>{btn.textContent=playing[i.id]?'■ إيقاف':'▶ تشغيل البث';if(!playing[i.id])note.textContent=DESIGNER?'يظهر البث داخل التطبيق':'البث متوقف'};
+ const show=()=>{const dObj=getDev(i.devId||activeDevId);const ext=(dObj&&i.url&&!i.url.includes(dObj.ip))?' (بث خارجي)':'';btn.textContent=playing[i.id]?'■ إيقاف':'▶ تشغيل البث';if(!playing[i.id])note.textContent=(DESIGNER?'يظهر البث داخل التطبيق':'البث متوقف')+ext};
  btn.onclick=()=>{if(DESIGNER)return;playing[i.id]=!playing[i.id];if(playing[i.id])start();else stop();show()};
  set.onclick=()=>{if(!DESIGNER&&camBase(i.url))camDialog(i,rotate)};
  shot.onclick=()=>{if(!DESIGNER&&camBase(i.url)&&window.Android)window.Android.savePhoto(camBase(i.url)+'/capture',camSettings(i).rotate)};
@@ -202,13 +337,13 @@ function arc(i,setter){
  if(setter){
   let v=null;const at=e=>{const r=s.getBoundingClientRect();let a=Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI;a=(a-135+360)%360;if(a>270)a=a>315?0:270;v=Math.round(+i.min+a/270*(i.max-i.min));draw(v)};
   s.style.touchAction='none';
-  gesture(s,e=>{if(editing)return false;at(e)},at,()=>{if(v!==null){output(i.ch,v);v=null}});
+  gesture(s,e=>{if(editing)return false;at(e)},at,()=>{if(v!==null){output(i.ch,v,i.devId||activeDevId);v=null}});
  }
- updaters.push(()=>draw(val(i.ch)));return box;
+ updaters.push(()=>draw(valFor(i.devId||activeDevId,i.ch)));return box;
 }
 function drawChart(cv,i,range){
  const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight,g=cv.getContext('2d');if(!W||!H)return;
- const now=Date.now(),data=(hist[i.ch]||[]).filter(p=>p[0]>=now-range);
+ const now=Date.now(),hk=keyOf(i.devId||activeDevId,i.ch),data=(hist[hk]||hist[i.ch]||[]).filter(p=>p[0]>=now-range);
  const lo=Math.min(+i.min,...data.map(p=>p[1])),hi=Math.max(+i.max,...data.map(p=>p[1]));
  const X=t=>30+(t-(now-range))/range*(W-40),Y=v=>H-18-(v-lo)/(hi-lo||1)*(H-26);
  g.font='11px sans-serif';g.strokeStyle='#ffffff15';g.fillStyle='#8b98bd';
@@ -219,39 +354,78 @@ function drawChart(cv,i,range){
  g.lineTo(X(data[data.length-1][0]),H-18);g.lineTo(X(data[0][0]),H-18);g.globalAlpha=.15;g.fillStyle=i.color;g.fill();
 }
 function showData(i){
- const rows=(hist[i.ch]||[]).slice(-100).reverse();
+ const hk=keyOf(i.devId||activeDevId,i.ch),rows=(hist[hk]||hist[i.ch]||[]).slice(-100).reverse();
  open_(h('h3',{textContent:i.name}),h('table',{},h('tr',{},h('th',{textContent:'الوقت'}),h('th',{textContent:'القيمة'})),...rows.map(p=>h('tr',{},h('td',{textContent:new Date(p[0]).toLocaleString('en-GB')}),h('td',{textContent:fmt(p[1])})))));
 }
 function body(i){
- const b=h('div',{className:'body'}),on=()=>val(i.ch)>0;
+ const did=i.devId||activeDevId,vOf=c=>valFor(did,c),b=h('div',{className:'body'}),on=()=>vOf(i.ch)>0;
  switch(i.type){
   case 'camera':camera(i,b);break;
-  case 'switch':{const t=h('button',{className:'tg'},h('i'),h('span'));t.onclick=()=>output(i.ch,on()?0:1);
+  case 'switch':{const t=h('button',{className:'tg'},h('i'),h('span'));t.onclick=()=>output(i.ch,on()?0:1,did);
    updaters.push(()=>{t.classList.toggle('on',on());t.lastChild.textContent=on()?'ON':'OFF'});b.append(t);break}
-  case 'push':{const t=h('button',{className:'push',textContent:'اضغط'});t.style.height=Math.max(36,i.h-55)+'px';gesture(t,()=>{output(i.ch,1)},()=>{},()=>{if(outputs[i.ch])output(i.ch,0)});b.append(t);break}
-  case 'slider':{const r=h('input',{type:'range',min:i.min,max:i.max}),n=h('span');r.oninput=()=>n.textContent=r.value;r.onchange=()=>output(i.ch,+r.value);updaters.push(()=>{if(document.activeElement!==r)r.value=val(i.ch)===null?i.min:val(i.ch);n.textContent=r.value});b.append(r,n);break}
-  case 'fan':[['إيقاف',0],['منخفض',33],['متوسط',66],['عالٍ',100]].forEach(([n,p])=>{const v=Math.round(p*2.55),t=h('button',{className:'lv'},h('span',{textContent:n}),h('span',{textContent:p}));t.onclick=()=>output(i.ch,v);updaters.push(()=>t.classList.toggle('on',val(i.ch)===v));b.append(t)});break;
+  case 'push':{const t=h('button',{className:'push',textContent:'اضغط'});t.style.height=Math.max(36,i.h-55)+'px';gesture(t,()=>{output(i.ch,1,did)},()=>{},()=>{const ok=keyOf(did,i.ch);if(outputs[ok])output(i.ch,0,did)});b.append(t);break}
+  case 'slider':{const r=h('input',{type:'range',min:i.min,max:i.max}),n=h('span');r.oninput=()=>n.textContent=r.value;r.onchange=()=>output(i.ch,+r.value,did);updaters.push(()=>{if(document.activeElement!==r)r.value=vOf(i.ch)===null?i.min:vOf(i.ch);n.textContent=r.value});b.append(r,n);break}
+  case 'fan':{const dObj=getDev(did)||activeDev(),pwmMax=boardSpecFor(dObj.board).pwmMax;[['إيقاف',0],['منخفض',33],['متوسط',66],['عالٍ',100]].forEach(([n,p])=>{const v=Math.round(p/100*pwmMax),t=h('button',{className:'lv'},h('span',{textContent:n}),h('span',{textContent:p}));t.onclick=()=>output(i.ch,v,did);updaters.push(()=>t.classList.toggle('on',vOf(i.ch)===v));b.append(t)});break}
   case 'gauge':return arc(i,false);
   case 'knob':return arc(i,true);
-  case 'bar':{const n=h('div',{className:'big'}),t=h('div'),f=h('div');const th=Math.max(20,i.h-100);t.style.cssText=`position:relative;width:16px;height:${th}px;border-radius:9px;background:rgba(255,255,255,.12)`;f.style.cssText=`position:absolute;bottom:0;left:0;width:100%;border-radius:9px;background:${i.color};box-shadow:0 0 12px ${i.color}`;t.append(f);updaters.push(()=>{const v=val(i.ch);f.style.height=Math.max(0,Math.min(1,(v-i.min)/(i.max-i.min||1)))*th+'px';n.textContent=fmt(v)+i.unit});b.append(t,n);break}
-  case 'value':{const n=h('div',{className:'big'});updaters.push(()=>n.textContent=fmt(val(i.ch))+' '+i.unit);b.append(n);break}
+  case 'bar':{const n=h('div',{className:'big'}),t=h('div'),f=h('div');const th=Math.max(20,i.h-100);t.style.cssText=`position:relative;width:16px;height:${th}px;border-radius:9px;background:rgba(255,255,255,.12)`;f.style.cssText=`position:absolute;bottom:0;left:0;width:100%;border-radius:9px;background:${i.color};box-shadow:0 0 12px ${i.color}`;t.append(f);updaters.push(()=>{const v=vOf(i.ch);f.style.height=Math.max(0,Math.min(1,(v-i.min)/(i.max-i.min||1)))*th+'px';n.textContent=fmt(v)+i.unit});b.append(t,n);break}
+  case 'value':{const n=h('div',{className:'big'});updaters.push(()=>n.textContent=fmt(vOf(i.ch))+' '+i.unit);b.append(n);break}
   case 'led':{const l=h('div',{className:'led'});updaters.push(()=>l.classList.toggle('on',on()));b.append(l);break}
-  case 'alarm':{const n=h('div',{className:'big',textContent:`> ${i.limit} ${i.unit}`});updaters.push(()=>{const r=val(i.ch)!==null&&val(i.ch)>i.limit;if(b.parentElement)b.parentElement.classList.toggle('ringing',r);if(r&&!b.dataset.r)if(navigator.vibrate)navigator.vibrate(400);b.dataset.r=r?'1':''});b.append(n);break}
+  case 'alarm':{const n=h('div',{className:'big',textContent:`> ${i.limit} ${i.unit}`});updaters.push(()=>{const r=vOf(i.ch)!==null&&vOf(i.ch)>i.limit;if(b.parentElement)b.parentElement.classList.toggle('ringing',r);if(r&&!b.dataset.r)if(navigator.vibrate)navigator.vibrate(400);b.dataset.r=r?'1':''});b.append(n);break}
   case 'data':{const t=h('button',{textContent:'عرض السجل ‹'});t.onclick=()=>showData(i);b.append(t);break}
   case 'chart':{let range=36e5;const cv=h('canvas'),bar=h('div',{className:'rg'});
    [['5m',3e5],['15m',9e5],['1h',36e5],['6h',216e5],['24h',864e5]].forEach(([n,r])=>{const t=h('button',{textContent:n,className:r===range?'on':''});t.onclick=()=>{range=r;[...bar.children].forEach(c=>c.classList.toggle('on',c===t));refresh()};bar.append(t)});
    cv.style.height=Math.max(60,i.h-90)+'px';updaters.push(()=>drawChart(cv,i,range));b.append(cv,bar);break}
-  case 'list':for(const [n,c,u] of [['الرطوبة','HUM','%'],['الحرارة','TEMP','°C']]){const v=h('b');updaters.push(()=>v.textContent=fmt(val(c))+' '+u);b.append(h('div',{className:'row'},h('span',{textContent:n}),v))}break;
-  case 'schedule':{const t=h('button');const show=()=>t.textContent=i.active?`${i.on} ← ${i.off}`:'غير مفعّلة';t.onclick=()=>{if(DESIGNER)props(i)};show();b.append(t);break}
+  case 'list':{const rows=Array.isArray(i.rows)&&i.rows.length?i.rows:[['الرطوبة','HUM','%'],['الحرارة','TEMP','°C']];for(const [n,c,u] of rows){const v=h('b');updaters.push(()=>v.textContent=fmt(vOf(c))+' '+u);b.append(h('div',{className:'row'},h('span',{textContent:n}),v))}break}
+  case 'schedule':{const t=h('button');const show=()=>t.textContent=i.active?`${i.on} ← ${i.off}`:'غير مفعّلة';t.onclick=()=>{if(DESIGNER&&editing)props(i)};show();b.append(t);break}
  }
  return b;
+}
+
+/* ---------- pages / tabs ---------- */
+function editPage(p){
+ const name=h('input',{value:p.name});
+ const ok=h('button',{textContent:'حفظ'}),del=h('button',{textContent:'حذف الصفحة'});
+ ok.onclick=()=>{const v=name.value.trim();if(v)p.name=v.slice(0,24);saveLayout();$('dlg').close();renderTabs()};
+ del.disabled=pages.length<=1;
+ del.onclick=()=>{
+  if(pages.length<=1)return;
+  pages=pages.filter(x=>x.id!==p.id);
+  if(activePageId===p.id)activePageId=pages[0].id;
+  saveLayout();$('dlg').close();render();
+ };
+ open_(h('h3',{textContent:'إعدادات الصفحة'}),field('اسم الصفحة',name),ok,del);
+}
+function addPage(){
+ if(pages.length>=12)return;
+ const p=mkPage('صفحة '+(pages.length+1));
+ pages.push(p);activePageId=p.id;saveLayout();render();
+}
+function renderTabs(){
+ const tb=$('tabs');tb.replaceChildren();tb.hidden=!DESIGNER&&pages.length<2;
+ for(const p of pages){
+  const b=h('button',{className:'tab'+(p.id===activePageId?' on':''),textContent:p.name});
+  b.onclick=()=>{if(p.id===activePageId)return;activePageId=p.id;if(DESIGNER)$('screen').scrollTop=0;else window.scrollTo(0,0);render()};
+  if(DESIGNER){
+   const ed=h('span',{className:'tedit',title:'تعديل الصفحة',textContent:'✎'});
+   ed.onclick=ev=>{ev.stopPropagation();editPage(p)};
+   b.append(ed);
+   b.oncontextmenu=ev=>{ev.preventDefault();editPage(p)};
+  }
+  tb.append(b);
+ }
+ if(DESIGNER&&pages.length<12){
+  const add=h('button',{className:'tab add',title:'إضافة صفحة',textContent:'＋'});
+  add.onclick=addPage;tb.append(add);
+ }
 }
 
 /* ---------- layout and editor ---------- */
 let zoom=null; // designer zoom; null means "fit the window"
 // header height in screen units, and how much the 1200-wide design shrinks in the preview
-const BAR=90,previewScale=()=>view==='p'?675/1200:1;
+const BAR=122,previewScale=()=>view==='p'?675/1200:1;
 function fit(){
+ const items=curPage().items;
  const st=$('stage'),p=view==='p',W=p?675:1200,H=p?1200:675,s=DESIGNER?previewScale():Math.min(innerWidth/1200,1.6);
  const hgt=Math.max(DESIGNER?(H-BAR)/s:800,...items.map(i=>i.y+i.h+20));
  st.style.height=hgt+'px';st.style.transform=`scale(${s})`;st.style.marginBottom=(hgt*(s-1))+'px';
@@ -267,24 +441,28 @@ function setZoom(z){zoom=z===null?null:Math.max(.2,Math.min(2.5,z));fit();refres
 const zoomNow=()=>$('phone').getBoundingClientRect().width/$('phone').offsetWidth;
 /* put a new widget in the middle of what is visible now, whatever was scrolled or zoomed */
 function addItem(type){
+ const page=curPage();
  const item=mk(type,0,0),stage=$('stage').getBoundingClientRect(),screen=$('screen').getBoundingClientRect(),work=$('work').getBoundingClientRect();
- const k=stage.width/1200,bar=$('bar').getBoundingClientRect().bottom;
+ const k=stage.width/1200,bar=$('tabs').getBoundingClientRect().bottom;
  const left=Math.max(screen.left,work.left,0),right=Math.min(screen.right,work.right,innerWidth);
  const top=Math.max(bar,work.top,0),bottom=Math.min(screen.bottom,work.bottom,innerHeight);
  const snap=v=>Math.round(v/10)*10;
  item.x=Math.max(0,Math.min(1200-item.w,snap(((left+right)/2-stage.left)/k-item.w/2)));
  item.y=Math.max(0,snap(((top+bottom)/2-stage.top)/k-item.h/2));
- items.push(item);saveLayout();subscribe();render();
+ page.items.push(item);saveLayout();subscribe();render();
  const el=$('stage').lastChild;el.classList.add('fresh');setTimeout(()=>el.classList.remove('fresh'),3000);
 }
 function setView(v){view=v;zoom=null;$('screen').scrollTop=0;fit();refresh()}
 function render(){
+ renderTabs();
+ const page=curPage(),items=page.items;
  cameraStops.forEach(f=>f());cameraStops=[];updaters=[];const st=$('stage');st.className=editing?'editing':'';
  st.replaceChildren(...[...items].sort((a,b)=>(b.type==='panel')-(a.type==='panel')).map(i=>{
-  const e=h('div',{className:`w ${i.type} ${paint(i.color)}`});const place=()=>Object.assign(e.style,{left:i.x+'px',top:i.y+'px',width:i.w+'px',height:i.h+'px'});place();
-  const title=h('div',{className:'t',textContent:i.name});
-  if(i.type==='switch'&&i.h<110){const b=body(i);b.style.flex='0';e.classList.add('switch');e.style.alignItems='center';e.append(title,b)}
-  else e.append(title,...(['panel','label'].includes(i.type)?[]:[body(i)]));
+  const e=h('div',{className:`w ${i.type} ${paint(i.color)}${i.locked?' locked':''}`});const place=()=>Object.assign(e.style,{left:i.x+'px',top:i.y+'px',width:i.w+'px',height:i.h+'px'});place();
+  const dObj=getDev(i.devId||activeDevId),title=h('div',{className:'t',textContent:i.name});
+  const tags=DESIGNER&&devices.length>1&&!['panel','label'].includes(i.type)?[h('span',{className:'devtag',textContent:dObj.name})]:[];
+  if(i.type==='switch'&&i.h<110){const b=body(i);b.style.flex='0';e.classList.add('switch');e.style.alignItems='center';e.append(title,...tags,b)}
+  else e.append(title,...tags,...(['panel','label'].includes(i.type)?[]:[body(i)]));
   if(editing){const grip=h('div',{className:'grip'});e.append(grip);drag(e,grip,i,place)}
   return e}));
  fit();refresh();
@@ -294,6 +472,7 @@ function drag(e,grip,i,place){
  gesture(e,ev=>{if(ev.preventDefault)ev.preventDefault();s={px:ev.clientX,py:ev.clientY,x:i.x,y:i.y,w:i.w,h:i.h,size:ev.target===grip,moved:false}},
   ev=>{const k=$('stage').getBoundingClientRect().width/1200,dx=(ev.clientX-s.px)/k,dy=(ev.clientY-s.py)/k,snap=v=>Math.round(v/10)*10;
    if(Math.abs(dx)+Math.abs(dy)>6)s.moved=true;if(!s.moved)return;
+   if(i.locked)return;
    if(s.size){i.w=Math.max(100,Math.min(s.x+s.w,snap(s.w-dx)));i.x=s.x+s.w-i.w;i.h=Math.max(50,snap(s.h+dy))}
    else{i.x=Math.max(0,Math.min(1200-i.w,snap(s.x+dx)));i.y=Math.max(0,snap(s.y+dy))}
    place()},
@@ -303,47 +482,70 @@ function open_(...nodes){const d=$('dlg'),c=h('button',{textContent:'إغلاق'
 function field(label,el){return h('label',{},h('span',{textContent:label}),el)}
 function props(i){
  const t=TYPES[i.type],f={};const input=(k,label,type='text')=>{f[k]=h('input',{type,value:i[k]});return field(label,f[k])};
- const rows=[input('name','الاسم'),input('color','اللون','color')];
- if(t[4]){f.ch=h('select',{},...t[4].map(c=>h('option',{textContent:c})));f.ch.value=i.ch;rows.push(field('القناة',f.ch))}
+ const devSel=h('select',{},...devices.map(d=>h('option',{value:d.id,textContent:`${d.name} (${d.board.toUpperCase()})`})));
+ devSel.value=i.devId||activeDevId;
+ const chSel=h('select',{});
+ const fillCh=()=>{
+  if(!t[4])return;
+  const dObj=getDev(devSel.value)||activeDev();
+  const opts=(i.type==='switch'||i.type==='push'||i.type==='schedule')?boardOutFor(dObj.board):(i.type==='slider'||i.type==='fan')?boardPwmFor(dObj.board):(i.type==='knob')?['HSET']:boardInFor(dObj.board);
+  const list=[...opts];
+  chSel.replaceChildren(...list.map(c=>h('option',{value:c,textContent:c})));
+  chSel.value=boardChFor(dObj.board,i.type,i.ch);
+ };
+ fillCh();
+ devSel.onchange=()=>{
+  fillCh();
+  if(i.type==='slider'&&f.max&&Object.values(BOARDS).some(b=>+f.max.value===b.pwmMax))f.max.value=boardSpecFor(getDev(devSel.value).board).pwmMax;
+ };
+ const rows=[input('name','الاسم'),field('اللوحة',devSel),input('color','اللون','color')];
+ if(t[4]){f.ch=chSel;rows.push(field('القناة',f.ch))}
  if(['gauge','knob','bar','slider','chart'].includes(i.type))rows.push(input('min','أدنى قيمة','number'),input('max','أعلى قيمة','number'));
  if(['gauge','knob','bar','value','alarm'].includes(i.type))rows.push(input('unit','الوحدة'));
  if(i.type==='camera')rows.push(input('url','عنوان البث'));
  if(i.type==='alarm')rows.push(input('limit','حد الإنذار','number'));
  if(i.type==='schedule'){rows.push(input('on','وقت التشغيل','time'),input('off','وقت الإطفاء','time'));f.active=h('input',{type:'checkbox',checked:i.active});rows.push(field('مفعّلة (تعمل والتطبيق مفتوح)',f.active))}
- const ok=h('button',{textContent:'حفظ'}),del=h('button',{textContent:'حذف العنصر'});
- ok.onclick=()=>{for(const k in f)i[k]=f[k].type==='checkbox'?f[k].checked:f[k].type==='number'?+f[k].value:f[k].value;saveLayout();$('dlg').close();subscribe();render()};
- del.onclick=()=>{items=items.filter(x=>x!==i);saveLayout();$('dlg').close();render()};
- open_(h('h3',{textContent:t[0]}),...rows,ok,del);
+ const lockChk=h('input',{type:'checkbox',checked:!!i.locked});
+ rows.push(field('قفل الموضع والحجم',lockChk));
+ const ok=h('button',{textContent:'حفظ'}),dup=h('button',{textContent:'تكرار'}),snapBtn=h('button',{textContent:'محاذاة للشبكة'}),del=h('button',{textContent:'حذف العنصر'});
+ ok.onclick=()=>{i.devId=devSel.value;i.locked=lockChk.checked;for(const k in f)i[k]=f[k].type==='checkbox'?f[k].checked:f[k].type==='number'?+f[k].value:f[k].value;saveLayout();$('dlg').close();subscribe();render()};
+ dup.onclick=()=>{const p=curPage(),copy=Object.assign({},i,{id:Date.now()+nextId++,x:Math.min(1200-i.w,i.x+20),y:i.y+20,locked:false});p.items.push(copy);saveLayout();$('dlg').close();render()};
+ snapBtn.onclick=()=>{const s=v=>Math.round(v/20)*20;i.x=s(i.x);i.y=s(i.y);i.w=Math.max(100,s(i.w));i.h=Math.max(50,s(i.h));saveLayout();$('dlg').close();render()};
+ del.onclick=()=>{const p=curPage();p.items=p.items.filter(x=>x!==i);saveLayout();$('dlg').close();render()};
+ open_(h('h3',{textContent:t[0]}),...rows,h('div',{className:'w-actions'},ok,dup,snapBtn,del));
 }
-if(DESIGNER)$('add').onclick=()=>open_(h('h3',{textContent:'اختر عنصراً'}),h('div',{className:'pal'},...Object.keys(TYPES).map(k=>{const b=h('button',{textContent:TYPES[k][0]});b.onclick=()=>{const t=TYPES[k];$('dlg').close();addItem(k)};return b})));
+if(DESIGNER)$('add').onclick=()=>open_(h('h3',{textContent:'اختر عنصراً'}),h('div',{className:'pal'},...Object.keys(TYPES).map(k=>{const b=h('button',{textContent:TYPES[k][0]});b.onclick=()=>{$('dlg').close();addItem(k)};return b})));
 const ipInput=()=>h('input',{value:store.get('ip','192.168.4.1'),dir:'ltr'});
 function codeBox(){
  const box=h('textarea',{rows:5,dir:'ltr',placeholder:'SH1:...'}),note=h('div'),ok=h('button',{textContent:'تطبيق الرمز'});
- ok.onclick=()=>{const list=fromCode(box.value);if(!list){note.textContent='الرمز غير صحيح أو ناقص';return}$('dlg').close();apply(list)};
+ ok.onclick=()=>{const obj=fromCode(box.value);if(!obj){note.textContent='الرمز غير صحيح أو ناقص';return}$('dlg').close();apply(obj)};
  return[box,ok,note];
 }
 /* ---------- app settings ---------- */
 function appMenu(){
- const ip=ipInput(),d=h('input',{type:'checkbox',checked:demo}),ok=h('button',{textContent:'حفظ واتصال'});
- ok.onclick=()=>{store.set('ip',ip.value.trim());store.set('demo',d.checked);location.reload()};
- open_(h('h3',{textContent:'الإعدادات'}),field('عنوان ESP32',ip),field('وضع تجريبي (قيم وهمية)',d),ok,h('h3',{textContent:'تصميم برمز نصي'}),...codeBox());
+ const d=h('input',{type:'checkbox',checked:demo}),ok=h('button',{textContent:'حفظ واتصال'});
+ const ips=devices.map(x=>h('input',{value:x.ip,dir:'ltr'}));
+ ok.onclick=()=>{devices.forEach((x,k)=>x.ip=ips[k].value.trim()||x.ip);devices=cleanDevices(devices);saveDevices();saveLayout();store.set('demo',d.checked);location.reload()};
+ open_(h('h3',{textContent:'الإعدادات'}),...devices.map((x,k)=>field('عنوان '+x.name,ips[k])),field('وضع تجريبي (قيم وهمية)',d),ok,h('h3',{textContent:'تصميم برمز نصي'}),...codeBox());
 }
 /* ---------- designer actions ---------- */
 function sendToBoard(){
- const ip=ipInput(),note=h('div'),ok=h('button',{textContent:'إرسال'});
+ const main=devices[0],ip=h('input',{value:main.ip,dir:'ltr'}),note=h('div'),ok=h('button',{textContent:'إرسال'});
  ok.onclick=()=>{
-  const msg='LAYOUT='+JSON.stringify(items);
-  if(new Blob([msg]).size>14000){note.textContent='التصميم كبير جداً. احذف بعض العناصر';return}
-  store.set('ip',ip.value.trim());note.textContent='جارٍ الإرسال…';ok.disabled=true;
+  const host=ip.value.trim()||main.ip;
+  main.ip=host;devices=cleanDevices(devices);saveDevices();saveLayout();renderDevs();
+  const msg='LAYOUT='+JSON.stringify(packed());
+  if(new Blob([msg]).size>14000){note.textContent='التصميم كبير جداً. احذف بعض العناصر أو الصفحات';return}
+  note.textContent='جارٍ الإرسال…';ok.disabled=true;
   let sock,timer;
   const done=text=>{clearTimeout(timer);ok.disabled=false;note.textContent=text;if(sock){sock.onerror=sock.onmessage=null;sock.close()}};
-  try{sock=new WebSocket('ws://'+ip.value.trim()+':81/')}catch(e){done('عنوان غير صحيح');return}
+  try{sock=new WebSocket(/:\d+$/.test(host)?'ws://'+host+'/':'ws://'+host+':81/')}catch(e){done('عنوان غير صحيح');return}
   timer=setTimeout(()=>done('لم ترد اللوحة. تأكد من اتصالك بشبكتها ومن رفع الكود الجديد إليها'),6000);
   sock.onopen=()=>sock.send(msg);
   sock.onerror=()=>done('تعذر الاتصال باللوحة');
   sock.onmessage=e=>{if(e.data==='SAVED')done('✔ حُفظ التصميم في اللوحة');else if(e.data==='SAVEFAIL')done('لم تستطع اللوحة حفظ التصميم')};
  };
- open_(h('h3',{textContent:'إرسال إلى اللوحة'}),field('عنوان ESP32',ip),ok,note);
+ open_(h('h3',{textContent:'إرسال إلى اللوحة الرئيسية ('+main.name+')'}),field('عنوان IP',ip),ok,note);
 }
 function showCode(){
  const box=h('textarea',{rows:6,dir:'ltr',readOnly:true,value:toCode()}),note=h('div'),copy=h('button',{textContent:'نسخ الرمز'});
@@ -352,11 +554,102 @@ function showCode(){
 }
 function designerMenu(){
  const confirmed=(label,list)=>{const b=h('button',{textContent:label});b.onclick=()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='اضغط ثانية للتأكيد';return}$('dlg').close();apply(list())};return b};
- open_(h('h3',{textContent:'خيارات'}),confirmed('استرجاع التصميم الأصلي',preset),confirmed('لوحة فارغة',()=>[]),h('h3',{textContent:'فتح تصميم من رمز'}),...codeBox());
+ let usedKB=0;
+ try{usedKB=Math.round(JSON.stringify(localStorage).length/1024)}catch(e){}
+ const memNote=h('div',{className:'dev-meta',textContent:`مساحة التخزين المحلية: ${usedKB} KB`});
+ open_(
+  h('h3',{textContent:'خيارات'}),
+  confirmed('استرجاع التصميم الأصلي',()=>({pages:preset()})),
+  confirmed('لوحة فارغة',()=>({pages:[mkPage('الرئيسية')]})),
+  memNote,
+  h('h3',{textContent:'فتح تصميم من رمز'}),...codeBox()
+ );
 }
 $('menu').onclick=DESIGNER?designerMenu:appMenu;
+
+function openDevicesDlg(){
+ const listBox=h('div');
+ const redraw=()=>{
+  listBox.replaceChildren(...devices.map((d,idx)=>{
+   const nameIn=h('input',{value:d.name,style:'width:110px'});
+   const ipIn=h('input',{value:d.ip,dir:'ltr',style:'width:130px'});
+   const bSel=h('select',{},h('option',{value:'esp32',textContent:'ESP32'}),h('option',{value:'esp8266',textContent:'ESP8266'}));
+   bSel.value=d.board;
+   const saveBtn=h('button',{textContent:'حفظ'});
+   saveBtn.onclick=()=>{
+    const prevBoard=d.board;
+    const prevMax=boardSpecFor(prevBoard).pwmMax;
+    d.name=nameIn.value.trim()||('لوحة '+(idx+1));
+    d.ip=ipIn.value.trim()||'192.168.4.1';
+    d.board=bSel.value;
+    const nextMax=boardSpecFor(d.board).pwmMax;
+    if(prevMax!==nextMax){
+     allItems().forEach(it=>{
+      if(it.type==='slider'&&(it.devId||activeDevId)===d.id&&it.max===prevMax)it.max=nextMax;
+     });
+     saveLayout();
+    }
+    devices=cleanDevices(devices);
+    saveDevices();redraw();renderDevs();render();
+    if(!DESIGNER)connectDev(d);
+   };
+   const delBtn=h('button',{textContent:'✕',disabled:devices.length<=1});
+   delBtn.onclick=()=>{
+    if(devices.length<=1)return;
+    const removed=devices.splice(idx,1)[0];
+    clearTimeout(retries[removed.id]);
+    if(sockets[removed.id]){sockets[removed.id].onclose=null;sockets[removed.id].close();delete sockets[removed.id]}
+    for(const k of Object.keys(outputs))if(k.startsWith(removed.id+'::'))delete outputs[k];
+    for(const k of Object.keys(hist))if(k.startsWith(removed.id+'::'))delete hist[k];
+    for(const k of Object.keys(values))if(k.startsWith(removed.id+'::'))delete values[k];
+    store.set('outputs',outputs);if(!demo)store.set('history',hist);
+    if(activeDevId===removed.id)activeDevId=devices[0].id;
+     allItems().forEach(it=>{if(it.devId===removed.id){const t=devices[0];it.devId=t.id;it.ch=boardChFor(t.board,it.type,it.ch)}});
+     saveLayout();
+    saveDevices();redraw();renderDevs();render();
+   };
+   const reBtn=h('button',{textContent:'↻',title:'إعادة اتصال'});
+   reBtn.onclick=()=>{if(!DESIGNER)connectDev(d)};
+   const ls=devLastSeen[d.id]?new Date(devLastSeen[d.id]).toLocaleTimeString('en-GB').slice(0,8):'—';
+   const stLbl=h('span',{className:'dev-pill '+(demo||devStatus[d.id]==='متصل'?'ok':'bad'),textContent:demo?'تجريبي':(devStatus[d.id]||'غير متصل')});
+   const metaLbl=h('span',{className:'dev-meta',textContent:'آخر تحديث: '+ls});
+   return h('div',{className:'dev-row'},nameIn,ipIn,bSel,stLbl,metaLbl,saveBtn,reBtn,delBtn);
+  }));
+ };
+ redraw();
+ const addBtn=h('button',{textContent:'＋ إضافة لوحة'});
+ addBtn.onclick=()=>{
+  if(devices.length>=8)return;
+  const n=devices.length+1;
+  // other boards join the network with a fixed address: .10, .11, ...
+  const nd={id:'dev_'+Date.now().toString(36),name:'لوحة '+n,ip:'192.168.4.'+(n+8),board:'esp8266'};
+  devices.push(nd);activeDevId=nd.id;saveLayout();
+  saveDevices();redraw();renderDevs();render();
+ };
+ const moveSel=h('select',{},...devices.map(d=>h('option',{value:d.id,textContent:`${d.name} (${d.board.toUpperCase()})`})));
+ moveSel.value=activeDevId;
+ const moveBtn=h('button',{textContent:'نقل عناصر الصفحة الحالية'});
+ moveBtn.onclick=()=>{
+  const target=getDev(moveSel.value)||activeDev();
+  const p=curPage();
+  p.items.forEach(it=>{
+   it.devId=target.id;
+   if(it.type==='slider')it.max=boardSpecFor(target.board).pwmMax;
+   if(TYPES[it.type]&&TYPES[it.type][4])it.ch=boardChFor(target.board,it.type,it.ch);
+  });
+  saveLayout();$('dlg').close();render();
+ };
+ open_(h('h3',{textContent:'إدارة اللوحات'}),h('div',{textContent:'اللوحة الأولى هي الرئيسية: تنشئ الشبكة وتحفظ التصميم. الباقي يتصل بها.'}),listBox,addBtn,h('h3',{textContent:'نقل عناصر الصفحة'}),h('div',{className:'dev-row'},moveSel,moveBtn));
+}
+if(DESIGNER)$('devsBtn').onclick=openDevicesDlg;
+
 if(DESIGNER){
  $('send').onclick=sendToBoard;$('code').onclick=showCode;
+ $('simMode').onclick=()=>{
+  editing=!editing;
+  $('simMode').textContent=editing?'تحرير':'تشغيل تجريبي';
+  renderDevs();render();
+ };
  $('land').onclick=()=>setView('l');$('port').onclick=()=>setView('p');
  $('zin').onclick=()=>setZoom(zoomNow()*1.2);$('zout').onclick=()=>setZoom(zoomNow()/1.2);$('zfit').onclick=()=>setZoom(null);
  $('work').addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();setZoom(zoomNow()*(e.deltaY<0?1.1:1/1.1))},{passive:false});
@@ -365,10 +658,11 @@ if(DESIGNER){
 const lastSched={};
 function tick(){
  const now=new Date().toLocaleTimeString('en-GB').slice(0,5);$('clock').textContent=now;
- items.filter(i=>!DESIGNER&&i.type==='schedule'&&i.active&&i.on!==i.off).forEach(i=>{
+ allItems().filter(i=>!DESIGNER&&i.type==='schedule'&&i.active&&i.on!==i.off).forEach(i=>{
+  const did=i.devId||activeDevId;
   const want=(i.on<i.off?now>=i.on&&now<i.off:now>=i.on||now<i.off)?1:0;
-  const key=i.ch+i.on+i.off;if(lastSched[i.id]!==key+want){lastSched[i.id]=key+want;output(i.ch,want)}});
- if(demo){const t=Date.now()/8000;receive('TEMP',Math.round((23+4*Math.sin(t))*10)/10);receive('HUM',Math.round(45+12*Math.cos(t/2)));items.filter(i=>/^A\d+$/.test(i.ch)).forEach(i=>receive(i.ch,Math.round(50+40*Math.sin(t))))}
+  const key=did+':'+i.ch+i.on+i.off;if(lastSched[i.id]!==key+want){lastSched[i.id]=key+want;output(i.ch,want,did)}});
+ if(demo){const t=Date.now()/8000;devices.forEach((d,idx)=>{receive('TEMP',Math.round((23+4*Math.sin(t+idx))*10)/10,d.id);receive('HUM',Math.round(45+12*Math.cos(t/2+idx)),d.id)});allItems().filter(i=>/^A\d+$/.test(i.ch)).forEach(i=>receive(i.ch,Math.round(50+40*Math.sin(t)),i.devId||activeDevId))}
 }
 addEventListener('resize',()=>{fit();refresh()});
 if(demo){const now=Date.now();hist.TEMP=[...Array(120)].map((_,k)=>[now-(120-k)*30000,Math.round((23+4*Math.sin(k/14))*10)/10])}

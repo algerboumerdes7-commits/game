@@ -16,7 +16,8 @@ main#work{flex:1;min-height:0;overflow:auto;direction:ltr;display:flex;padding:1
 #phone.portrait:after{bottom:18px;left:50%;width:26px;height:26px;margin-left:-13px}
 #screen{position:absolute;overflow-x:hidden;overflow-y:auto;direction:rtl;background:#070b18;border-radius:10px}
 .landscape #screen{left:61px;top:18px}.portrait #screen{left:18px;top:61px}
-#bar{position:sticky;top:0;height:90px;line-height:90px;padding:0 24px;font-size:34px;font-weight:bold;color:#22d3ee;background:#05070f;z-index:9}
+#bar{position:sticky;top:0;height:66px;line-height:66px;padding:0 24px;font-size:30px;font-weight:bold;color:#22d3ee;background:#05070f;z-index:10}
+#tabs{position:sticky;top:66px;height:56px;z-index:9}
 #stage{overflow:hidden}
 .editing .w>.grip{width:22px;height:22px;opacity:.85}
 .editing .w.fresh{z-index:5;outline:6px solid #fff;animation:fresh .5s infinite alternate}

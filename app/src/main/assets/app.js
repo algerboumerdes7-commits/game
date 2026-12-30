@@ -46,51 +46,146 @@ var store = {
     } catch (e) {}
   }
 };
-var OUT = [5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33].map(function (n) {
-  return 'D' + n;
-});
-var PWM = OUT.map(function (c) {
-  return 'P' + c.slice(1);
-});
-var IN = ['TEMP', 'HUM'].concat(_toConsumableArray([32, 33, 34, 35, 36, 39].map(function (n) {
-  return 'A' + n;
-})));
+var BOARDS = {
+  esp32: {
+    label: 'ESP32',
+    out: [5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33].map(function (n) {
+      return 'D' + n;
+    }),
+    pwm: [5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33].map(function (n) {
+      return 'P' + n;
+    }),
+    in: ['TEMP', 'HUM'].concat(_toConsumableArray([32, 33, 34, 35, 36, 39].map(function (n) {
+      return 'A' + n;
+    }))),
+    pwmMax: 255,
+    adcMax: 4095
+  },
+  esp8266: {
+    label: 'ESP8266',
+    out: ['D1', 'D2', 'D5', 'D6', 'D7'],
+    pwm: ['P1', 'P2', 'P5', 'P6', 'P7'],
+    in: ['TEMP', 'HUM', 'A0'],
+    pwmMax: 1023,
+    adcMax: 1023
+  }
+};
+/* the first board is the main one: it creates the network (192.168.4.1) and keeps the layout */
+var DEFAULT_DEVICES = [{
+  id: 'dev1',
+  name: 'لوحة 1',
+  ip: '192.168.4.1',
+  board: 'esp32'
+}];
+function cleanDevices(list) {
+  if (!Array.isArray(list) || !list.length) return DEFAULT_DEVICES.map(function (d) {
+    return _objectSpread({}, d);
+  });
+  var out = [];
+  var _iterator = _createForOfIteratorHelper(list.slice(0, 8)),
+    _step;
+  try {
+    var _loop = function _loop() {
+      var d = _step.value;
+      if (!d) return 1; // continue
+      var b = d.board && BOARDS[d.board] ? d.board : 'esp32';
+      var ip = String(d.ip || '192.168.4.1').replace(/[^0-9a-zA-Z.:-]/g, '').slice(0, 40) || '192.168.4.1';
+      var name = String(d.name || 'لوحة').slice(0, 24) || 'لوحة';
+      var id = String(d.id || 'dev_' + (out.length + 1)).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'dev_' + (out.length + 1);
+      if (out.some(function (x) {
+        return x.id === id;
+      })) id = id + '_' + (out.length + 1);
+      out.push({
+        id: id,
+        name: name,
+        ip: ip,
+        board: b
+      });
+    };
+    for (_iterator.s(); !(_step = _iterator.n()).done;) {
+      if (_loop()) continue;
+    }
+  } catch (err) {
+    _iterator.e(err);
+  } finally {
+    _iterator.f();
+  }
+  return out.length ? out : DEFAULT_DEVICES.map(function (d) {
+    return _objectSpread({}, d);
+  });
+}
+var devices = cleanDevices(store.get('devices', DEFAULT_DEVICES));
+var activeDevId = devices[0].id;
+var getDev = function getDev(id) {
+  return devices.find(function (d) {
+    return d.id === id;
+  }) || devices[0];
+};
+var activeDev = function activeDev() {
+  return getDev(activeDevId);
+};
+var boardSpecFor = function boardSpecFor(b) {
+  return BOARDS[b] || BOARDS.esp32;
+};
+var boardOutFor = function boardOutFor(b) {
+  return boardSpecFor(b).out;
+};
+var boardPwmFor = function boardPwmFor(b) {
+  return boardSpecFor(b).pwm;
+};
+var boardInFor = function boardInFor(b) {
+  return boardSpecFor(b).in;
+};
+var boardChFor = function boardChFor(b, type, ch) {
+  var s = boardSpecFor(b);
+  if (type === 'switch' || type === 'push' || type === 'schedule') return s.out.includes(ch) ? ch : s.out[0];
+  if (type === 'slider' || type === 'fan') return s.pwm.includes(ch) ? ch : s.pwm[0];
+  if (type === 'gauge' || type === 'bar' || type === 'value' || type === 'led' || type === 'alarm' || type === 'data' || type === 'chart') return s.in.includes(ch) ? ch : s.in[0];
+  return ch;
+};
+var saveDevices = function saveDevices() {
+  return store.set('devices', devices);
+};
 // type: [palette name, width, height, default channel, channel list, colour]
 var TYPES = {
   panel: ['إطار قسم', 390, 320, '', null, '#fbbf24'],
-  switch: ['مفتاح', 360, 75, 'D23', OUT, '#22d3ee'],
-  push: ['زر ضغط', 180, 100, 'D22', OUT, '#22d3ee'],
-  slider: ['منزلق PWM', 300, 100, 'P21', PWM, '#22d3ee'],
-  fan: ['مستويات المروحة', 180, 260, 'P5', PWM, '#a855f7'],
-  gauge: ['عداد دائري', 210, 260, 'TEMP', IN, '#fbbf24'],
+  switch: ['مفتاح', 360, 75, 'D23', boardOutFor('esp32'), '#22d3ee'],
+  push: ['زر ضغط', 180, 100, 'D22', boardOutFor('esp32'), '#22d3ee'],
+  slider: ['منزلق PWM', 300, 100, 'P21', boardPwmFor('esp32'), '#22d3ee'],
+  fan: ['مستويات المروحة', 180, 260, 'P5', boardPwmFor('esp32'), '#a855f7'],
+  gauge: ['عداد دائري', 210, 260, 'TEMP', boardInFor('esp32'), '#fbbf24'],
   knob: ['ضبط الرطوبة', 210, 260, 'HSET', ['HSET'], '#a855f7'],
-  bar: ['مقياس عمودي', 170, 260, 'HUM', IN, '#fb923c'],
-  value: ['بطاقة قيمة', 285, 110, 'TEMP', IN, '#3b82f6'],
-  led: ['لمبة مؤشر', 150, 110, 'A34', IN, '#4ade80'],
-  alarm: ['إنذار', 285, 110, 'TEMP', IN, '#ff4d5e'],
-  data: ['سجل البيانات', 285, 110, 'TEMP', IN, '#fb923c'],
-  chart: ['رسم بياني', 690, 310, 'TEMP', IN, '#3b82f6'],
+  bar: ['مقياس عمودي', 170, 260, 'HUM', boardInFor('esp32'), '#fb923c'],
+  value: ['بطاقة قيمة', 285, 110, 'TEMP', boardInFor('esp32'), '#3b82f6'],
+  led: ['لمبة مؤشر', 150, 110, 'A34', boardInFor('esp32'), '#4ade80'],
+  alarm: ['إنذار', 285, 110, 'TEMP', boardInFor('esp32'), '#ff4d5e'],
+  data: ['سجل البيانات', 285, 110, 'TEMP', boardInFor('esp32'), '#fb923c'],
+  chart: ['رسم بياني', 690, 310, 'TEMP', boardInFor('esp32'), '#3b82f6'],
   list: ['مراقبة الحديقة', 480, 160, '', null, '#4ade80'],
-  schedule: ['جدولة', 240, 140, 'D26', OUT, '#a855f7'],
+  schedule: ['جدولة', 240, 140, 'D26', boardOutFor('esp32'), '#a855f7'],
   label: ['عنوان', 300, 50, '', null, '#e8eefc'],
   camera: ['كاميرا (بث مباشر)', 400, 320, '', null, '#ff4d5e']
 };
 var nextId = 1;
 var mk = function mk(type, x, y) {
   var extra = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : {};
-  var t = TYPES[type];
+  var devId = extra.devId || activeDevId,
+    b = (getDev(devId) || activeDev()).board,
+    t = TYPES[type],
+    ch = boardChFor(b, type, t[3]);
   return _objectSpread(_objectSpread({
     id: Date.now() + nextId++,
+    devId: devId,
     type: type,
     x: x,
     y: y,
     w: t[1],
     h: t[2],
-    ch: t[3],
+    ch: ch,
     color: t[5],
     name: t[0],
     min: 0,
-    max: type === 'slider' ? 255 : 100,
+    max: type === 'slider' ? boardSpecFor(b).pwmMax : 100,
     unit: '',
     limit: 25,
     on: '18:00',
@@ -100,8 +195,16 @@ var mk = function mk(type, x, y) {
     url: 'http://192.168.4.50:81/stream'
   } : {}), extra);
 };
+var mkPage = function mkPage(name) {
+  var items = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : [];
+  return {
+    id: 'p_' + (Date.now() + nextId++),
+    name: String(name || 'صفحة').slice(0, 24),
+    items: items
+  };
+};
 function preset() {
-  return [mk('panel', 810, 10, {
+  return [mkPage('الرئيسية', [mk('panel', 810, 10, {
     name: 'التحكم في المنزل',
     h: 330
   }), mk('switch', 825, 55, {
@@ -158,71 +261,171 @@ function preset() {
   }), mk('schedule', 10, 650, {
     name: 'جدولة الإنارة',
     w: 230
-  })];
+  })]), mkPage('الكاميرات', [mk('camera', 330, 30, {
+    name: 'كاميرا المدخل',
+    w: 540,
+    h: 400
+  })])];
 }
 
 /* a layout comes from the network or a pasted code, so check every field */
-function clean(list) {
+function cleanItems(list) {
   if (!Array.isArray(list) || list.length > 100) return null;
   var out = [];
-  var _iterator = _createForOfIteratorHelper(list),
-    _step;
+  var _iterator2 = _createForOfIteratorHelper(list),
+    _step2;
   try {
-    for (_iterator.s(); !(_step = _iterator.n()).done;) {
-      var x = _step.value;
+    for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
+      var x = _step2.value;
       if (!x || !Object.prototype.hasOwnProperty.call(TYPES, x.type)) return null;
       var i = mk(x.type, 0, 0);
       for (var _i = 0, _arr = ['id', 'x', 'y', 'w', 'h', 'min', 'max', 'limit']; _i < _arr.length; _i++) {
         var k = _arr[_i];
         if (typeof x[k] === 'number' && isFinite(x[k])) i[k] = x[k];
       }
+      if (typeof x.devId === 'string' && x.devId) i.devId = x.devId.slice(0, 16);
       for (var _i2 = 0, _arr2 = ['ch', 'name', 'unit', 'on', 'off', 'url']; _i2 < _arr2.length; _i2++) {
         var _k = _arr2[_i2];
         if (typeof x[_k] === 'string') i[_k] = x[_k].slice(0, _k === 'url' ? 200 : 60);
       }
       if (/^#[0-9a-fA-F]{6}$/.test(x.color)) i.color = x.color;
       i.active = x.active === true;
+      i.locked = x.locked === true;
       out.push(i);
     }
   } catch (err) {
-    _iterator.e(err);
+    _iterator2.e(err);
   } finally {
-    _iterator.f();
+    _iterator2.f();
   }
   return out;
 }
-/* one layout for both orientations: it is 1200 units wide and scaled to the screen.
-   {items:[...]} from an earlier version is accepted too. */
-var parse = function parse(data) {
-  return clean(Array.isArray(data) ? data : data && data.items);
+function parseLayout(data) {
+  if (!data) return null;
+  var boards = Array.isArray(data.devices) && data.devices.length ? cleanDevices(data.devices) : null;
+  var list = boards || devices;
+  var items = function items(source) {
+    var its = cleanItems(source);
+    if (its) its.forEach(function (i) {
+      if (!list.some(function (d) {
+        return d.id === i.devId;
+      })) i.devId = list[0].id;
+    });
+    return its;
+  };
+  var one = function one(its) {
+    return its ? {
+      devices: boards,
+      pages: [mkPage('الرئيسية', its)]
+    } : null;
+  };
+  if (Array.isArray(data)) return one(items(data));
+  if (Array.isArray(data.pages) && data.pages.length && data.pages.length <= 12) {
+    var out = [];
+    var _iterator3 = _createForOfIteratorHelper(data.pages),
+      _step3;
+    try {
+      for (_iterator3.s(); !(_step3 = _iterator3.n()).done;) {
+        var p = _step3.value;
+        if (!p || !Array.isArray(p.items)) return null;
+        var its = items(p.items);
+        if (!its) return null;
+        out.push({
+          id: typeof p.id === 'string' && p.id ? p.id.slice(0, 24) : 'p_' + (Date.now() + nextId++),
+          name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 24) : 'صفحة',
+          items: its
+        });
+      }
+    } catch (err) {
+      _iterator3.e(err);
+    } finally {
+      _iterator3.f();
+    }
+    return {
+      devices: boards,
+      pages: out
+    };
+  }
+  return Array.isArray(data.items) ? one(items(data.items)) : null;
+}
+var packed = function packed() {
+  return {
+    v: 3,
+    devices: devices,
+    pages: pages
+  };
+};
+var allItems = function allItems() {
+  return pages.flatMap(function (p) {
+    return p.items;
+  });
+};
+var curPage = function curPage() {
+  return pages.find(function (p) {
+    return p.id === activePageId;
+  }) || pages[0];
 };
 var toCode = function toCode() {
-  return 'SH1:' + btoa(unescape(encodeURIComponent(JSON.stringify(items))));
+  return 'SH1:' + btoa(unescape(encodeURIComponent(JSON.stringify(packed()))));
 };
 function fromCode(code) {
   try {
     var t = code.replace(/\s+/g, '');
     if (t.slice(0, 4) !== 'SH1:') return null;
-    return parse(JSON.parse(decodeURIComponent(escape(atob(t.slice(4))))));
+    return parseLayout(JSON.parse(decodeURIComponent(escape(atob(t.slice(4))))));
   } catch (e) {
     return null;
   }
 }
-function apply(list) {
-  items = list;
+/* drop every connection, then connect to the current list of boards */
+function reconnect() {
+  for (var _i3 = 0, _Object$keys = Object.keys(sockets); _i3 < _Object$keys.length; _i3++) {
+    var id = _Object$keys[_i3];
+    sockets[id].onclose = null;
+    sockets[id].close();
+    delete sockets[id];
+  }
+  for (var _i4 = 0, _Object$keys2 = Object.keys(retries); _i4 < _Object$keys2.length; _i4++) {
+    var _id = _Object$keys2[_i4];
+    clearTimeout(retries[_id]);
+  }
+  for (var _i5 = 0, _Object$keys3 = Object.keys(devStatus); _i5 < _Object$keys3.length; _i5++) {
+    var _id2 = _Object$keys3[_i5];
+    delete devStatus[_id2];
+  }
+  if (!DESIGNER) connect();
+}
+function apply(data) {
+  if (!data || !data.pages || !data.pages.length) return;
+  var changed = !!data.devices && JSON.stringify(data.devices) !== JSON.stringify(devices);
+  if (changed) {
+    devices = data.devices;
+    if (!devices.some(function (d) {
+      return d.id === activeDevId;
+    })) activeDevId = devices[0].id;
+    saveDevices();
+  }
+  pages = data.pages;
+  if (!pages.some(function (p) {
+    return p.id === activePageId;
+  })) activePageId = pages[0].id;
   saveLayout();
   render();
-  subscribe();
+  if (changed) reconnect();else subscribe();
 }
 
 // an earlier designer kept a separate portrait design; prefer the landscape one
 var saved = store.get('layout', null);
 if (saved && saved.o === 'p') saved = store.get('layout_l', saved);
-var items = parse(saved) || preset(),
+var initial = parseLayout(saved);
+if (initial && initial.devices) {
+  devices = initial.devices;
+  activeDevId = devices[0].id;
+}
+var pages = initial && initial.pages || preset(),
+  activePageId = pages[0].id,
   editing = DESIGNER,
-  demo = DESIGNER || store.get('demo', true),
-  ws = null,
-  retry;
+  demo = DESIGNER || store.get('demo', true);
 var view = 'l'; // designer preview frame only
 var values = {},
   outputs = store.get('outputs', {});
@@ -230,7 +433,7 @@ var hist = demo ? {} : store.get('history', {}),
   lastSave = 0,
   updaters = [];
 var saveLayout = function saveLayout() {
-  return store.set('layout', items);
+  return store.set('layout', packed());
 };
 
 /* touch and mouse fallback for WebViews without pointer events */
@@ -295,86 +498,162 @@ function paint(c) {
   }));
   return k;
 }
-/* ---------- connection ---------- */
+/* ---------- multi-board connection ---------- */
+var sockets = {},
+  retries = {},
+  devStatus = {},
+  devLastSeen = {},
+  devFails = {};
+var keyOf = function keyOf(devId, ch) {
+  return (devId || activeDevId) + '::' + ch;
+};
+function renderDevs() {
+  var box = $('devs');
+  if (!box) return;
+  _callSpread(box.replaceChildren, box, _toConsumableArray(devices.map(function (d) {
+    var st = demo ? 'تجريبي' : devStatus[d.id] || 'غير متصل';
+    var ok = demo || st === 'متصل';
+    var bLabel = d.board.toUpperCase();
+    var pill = h('button', {
+      className: 'dev-pill ' + (ok ? 'ok' : 'bad') + (d.id === activeDevId ? ' on' : ''),
+      textContent: "".concat(d.name, " \xB7 ").concat(bLabel, " (").concat(st, ")"),
+      title: "".concat(d.ip, " - ").concat(bLabel)
+    });
+    pill.onclick = function () {
+      activeDevId = d.id;
+      renderDevs();
+      if (DESIGNER) render();
+    };
+    return pill;
+  })));
+}
 function status(text, ok) {
-  $('state').textContent = text;
-  $('state').style.color = ok ? '#4ade80' : '#ff4d5e';
+  renderDevs();
+}
+function sendTo(devId, msg) {
+  var s = sockets[devId];
+  if (s && s.readyState === 1) s.send(msg);
 }
 function send(msg) {
-  if (ws && ws.readyState === 1) ws.send(msg);
+  sendTo(activeDevId, msg);
 }
 function subscribe() {
-  items.forEach(function (i) {
-    if (/^A\d+$/.test(i.ch)) send('R ' + i.ch);
+  if (DESIGNER) return;
+  allItems().forEach(function (i) {
+    var did = i.devId || activeDevId;
+    if (/^A\d+$/.test(i.ch)) sendTo(did, 'R ' + i.ch);
   });
 }
-function connect() {
-  clearTimeout(retry);
-  if (ws) {
-    ws.onclose = null;
-    ws.close();
-    ws = null;
+function connectDev(d) {
+  clearTimeout(retries[d.id]);
+  if (sockets[d.id]) {
+    sockets[d.id].onclose = null;
+    sockets[d.id].close();
+    delete sockets[d.id];
   }
   if (demo) {
-    status('وضع تجريبي', true);
+    devStatus[d.id] = 'تجريبي';
+    renderDevs();
     return;
   }
-  status('جارٍ الاتصال…');
+  devStatus[d.id] = 'جارٍ الاتصال…';
+  renderDevs();
+  var sock;
+  var wsUrl = /:\d+$/.test(d.ip) ? 'ws://' + d.ip + '/' : 'ws://' + d.ip + ':81/';
   try {
-    ws = new WebSocket('ws://' + store.get('ip', '192.168.4.1') + ':81/');
+    sock = new WebSocket(wsUrl);
   } catch (e) {
-    status('عنوان غير صحيح');
+    devStatus[d.id] = 'عنوان غير صحيح';
+    renderDevs();
     return;
   }
-  ws.onopen = function () {
-    status('متصل', true);
-    send('GET_LAYOUT');
-    subscribe();
-    for (var k in outputs) send(k + '=' + outputs[k]);
+  sockets[d.id] = sock;
+  sock.onopen = function () {
+    devFails[d.id] = 0;
+    devLastSeen[d.id] = Date.now();
+    devStatus[d.id] = 'متصل';
+    renderDevs();
+    if (d.id === devices[0].id) sock.send('GET_LAYOUT');
+    allItems().filter(function (i) {
+      return (i.devId || activeDevId) === d.id && /^A\d+$/.test(i.ch);
+    }).forEach(function (i) {
+      return sendTo(d.id, 'R ' + i.ch);
+    });
+    for (var k in outputs) {
+      var idx = k.indexOf('::');
+      if (idx > 0 && k.slice(0, idx) === d.id) sendTo(d.id, k.slice(idx + 2) + '=' + outputs[k]);
+    }
   };
-  ws.onmessage = function (e) {
+  sock.onmessage = function (e) {
     var text = String(e.data);
     if (text.slice(0, 7) === 'LAYOUT=') {
-      var list = null;
+      if (d.id !== devices[0].id) return;
+      var obj = null;
       try {
-        list = parse(JSON.parse(text.slice(7)));
+        obj = parseLayout(JSON.parse(text.slice(7)));
       } catch (err) {}
-      if (list) apply(list);
+      if (obj) apply(obj);
       return;
     }
     var m = text.match(/^(\w+)=(-?[\d.]+)$/);
-    if (m) receive(m[1], +m[2]);
+    if (m) receive(m[1], +m[2], d.id);
   };
-  ws.onclose = function () {
-    status('غير متصل');
-    for (var k in values) if (!(k in outputs)) delete values[k];
+  sock.onclose = function () {
+    devStatus[d.id] = 'غير متصل';
+    renderDevs();
+    for (var k in values) {
+      if (k.startsWith(d.id + '::') && !(k in outputs)) delete values[k];
+    }
     refresh();
-    retry = setTimeout(connect, 3000);
+    devFails[d.id] = (devFails[d.id] || 0) + 1;
+    var delay = Math.min(30000, 3000 * Math.pow(2, Math.min(4, devFails[d.id] - 1)));
+    retries[d.id] = setTimeout(function () {
+      return connectDev(d);
+    }, delay);
   };
 }
-function output(ch, v) {
-  if (DESIGNER) return;
-  outputs[ch] = v;
+function connect() {
+  devices.forEach(connectDev);
+  renderDevs();
+}
+function output(ch, v, devId) {
+  if (DESIGNER) {
+    if (!editing) {
+      outputs[keyOf(devId, ch)] = v;
+      refresh();
+    }
+    return;
+  }
+  var did = devId || activeDevId;
+  devLastSeen[did] = Date.now();
+  var k = keyOf(did, ch);
+  outputs[k] = v;
   store.set('outputs', outputs);
-  send(ch + '=' + v);
+  sendTo(did, ch + '=' + v);
   refresh();
 }
-function receive(ch, v) {
-  values[ch] = v;
-  var a = hist[ch] || (hist[ch] = []),
+function receive(ch, v, devId) {
+  var did = devId || activeDevId;
+  var k = keyOf(did, ch);
+  values[k] = v;
+  var a = hist[k] || (hist[k] = []),
     now = Date.now();
   if (!a.length || now - a[a.length - 1][0] >= (demo ? 1000 : 30000)) {
     a.push([now, v]);
-    if (a.length > 2880) a.shift();
+    if (a.length > 1440) a.shift();
   }
   if (!demo && now - lastSave > 30000) {
     lastSave = now;
-    store.set('history', history);
+    store.set('history', hist);
   }
   refresh();
 }
+var valFor = function valFor(devId, ch) {
+  var k = keyOf(devId, ch);
+  return k in values ? values[k] : k in outputs ? outputs[k] : null;
+};
 var val = function val(ch) {
-  return ch in values ? values[ch] : ch in outputs ? outputs[ch] : null;
+  return valFor(activeDevId, ch);
 };
 var fmt = function fmt(v) {
   return v === null ? '—' : Number.isInteger(v) ? String(v) : v.toFixed(1);
@@ -568,8 +847,10 @@ function camera(i, b) {
     });
   };
   var show = function show() {
+    var dObj = getDev(i.devId || activeDevId);
+    var ext = dObj && i.url && !i.url.includes(dObj.ip) ? ' (بث خارجي)' : '';
     btn.textContent = playing[i.id] ? '■ إيقاف' : '▶ تشغيل البث';
-    if (!playing[i.id]) note.textContent = DESIGNER ? 'يظهر البث داخل التطبيق' : 'البث متوقف';
+    if (!playing[i.id]) note.textContent = (DESIGNER ? 'يظهر البث داخل التطبيق' : 'البث متوقف') + ext;
   };
   btn.onclick = function () {
     if (DESIGNER) return;
@@ -626,13 +907,13 @@ function arc(i, setter) {
       at(e);
     }, at, function () {
       if (v !== null) {
-        output(i.ch, v);
+        output(i.ch, v, i.devId || activeDevId);
         v = null;
       }
     });
   }
   updaters.push(function () {
-    return draw(val(i.ch));
+    return draw(valFor(i.devId || activeDevId, i.ch));
   });
   return box;
 }
@@ -642,7 +923,8 @@ function drawChart(cv, i, range) {
     g = cv.getContext('2d');
   if (!W || !H) return;
   var now = Date.now(),
-    data = (hist[i.ch] || []).filter(function (p) {
+    hk = keyOf(i.devId || activeDevId, i.ch),
+    data = (hist[hk] || hist[i.ch] || []).filter(function (p) {
       return p[0] >= now - range;
     });
   var lo = _callSpread(Math.min, Math, [+i.min].concat(_toConsumableArray(data.map(function (p) {
@@ -689,7 +971,8 @@ function drawChart(cv, i, range) {
   g.fill();
 }
 function showData(i) {
-  var rows = (hist[i.ch] || []).slice(-100).reverse();
+  var hk = keyOf(i.devId || activeDevId, i.ch),
+    rows = (hist[hk] || hist[i.ch] || []).slice(-100).reverse();
   open_(h('h3', {
     textContent: i.name
   }), _callSpread(h, void 0, ['table', {}, h('tr', {}, h('th', {
@@ -705,11 +988,15 @@ function showData(i) {
   })))));
 }
 function body(i) {
-  var b = h('div', {
+  var did = i.devId || activeDevId,
+    vOf = function vOf(c) {
+      return valFor(did, c);
+    },
+    b = h('div', {
       className: 'body'
     }),
     on = function on() {
-      return val(i.ch) > 0;
+      return vOf(i.ch) > 0;
     };
   switch (i.type) {
     case 'camera':
@@ -721,7 +1008,7 @@ function body(i) {
           className: 'tg'
         }, h('i'), h('span'));
         t.onclick = function () {
-          return output(i.ch, on() ? 0 : 1);
+          return output(i.ch, on() ? 0 : 1, did);
         };
         updaters.push(function () {
           t.classList.toggle('on', on());
@@ -738,9 +1025,10 @@ function body(i) {
         });
         _t.style.height = Math.max(36, i.h - 55) + 'px';
         gesture(_t, function () {
-          output(i.ch, 1);
+          output(i.ch, 1, did);
         }, function () {}, function () {
-          if (outputs[i.ch]) output(i.ch, 0);
+          var ok = keyOf(did, i.ch);
+          if (outputs[ok]) output(i.ch, 0, did);
         });
         b.append(_t);
         break;
@@ -757,37 +1045,41 @@ function body(i) {
           return n.textContent = r.value;
         };
         r.onchange = function () {
-          return output(i.ch, +r.value);
+          return output(i.ch, +r.value, did);
         };
         updaters.push(function () {
-          if (document.activeElement !== r) r.value = val(i.ch) === null ? i.min : val(i.ch);
+          if (document.activeElement !== r) r.value = vOf(i.ch) === null ? i.min : vOf(i.ch);
           n.textContent = r.value;
         });
         b.append(r, n);
         break;
       }
     case 'fan':
-      [['إيقاف', 0], ['منخفض', 33], ['متوسط', 66], ['عالٍ', 100]].forEach(function (_ref) {
-        var _ref2 = _slicedToArray(_ref, 2),
-          n = _ref2[0],
-          p = _ref2[1];
-        var v = Math.round(p * 2.55),
-          t = h('button', {
-            className: 'lv'
-          }, h('span', {
-            textContent: n
-          }), h('span', {
-            textContent: p
-          }));
-        t.onclick = function () {
-          return output(i.ch, v);
-        };
-        updaters.push(function () {
-          return t.classList.toggle('on', val(i.ch) === v);
+      {
+        var dObj = getDev(did) || activeDev(),
+          pwmMax = boardSpecFor(dObj.board).pwmMax;
+        [['إيقاف', 0], ['منخفض', 33], ['متوسط', 66], ['عالٍ', 100]].forEach(function (_ref) {
+          var _ref2 = _slicedToArray(_ref, 2),
+            n = _ref2[0],
+            p = _ref2[1];
+          var v = Math.round(p / 100 * pwmMax),
+            t = h('button', {
+              className: 'lv'
+            }, h('span', {
+              textContent: n
+            }), h('span', {
+              textContent: p
+            }));
+          t.onclick = function () {
+            return output(i.ch, v, did);
+          };
+          updaters.push(function () {
+            return t.classList.toggle('on', vOf(i.ch) === v);
+          });
+          b.append(t);
         });
-        b.append(t);
-      });
-      break;
+        break;
+      }
     case 'gauge':
       return arc(i, false);
     case 'knob':
@@ -804,7 +1096,7 @@ function body(i) {
         f.style.cssText = "position:absolute;bottom:0;left:0;width:100%;border-radius:9px;background:".concat(i.color, ";box-shadow:0 0 12px ").concat(i.color);
         _t2.append(f);
         updaters.push(function () {
-          var v = val(i.ch);
+          var v = vOf(i.ch);
           f.style.height = Math.max(0, Math.min(1, (v - i.min) / (i.max - i.min || 1))) * th + 'px';
           _n.textContent = fmt(v) + i.unit;
         });
@@ -817,7 +1109,7 @@ function body(i) {
           className: 'big'
         });
         updaters.push(function () {
-          return _n2.textContent = fmt(val(i.ch)) + ' ' + i.unit;
+          return _n2.textContent = fmt(vOf(i.ch)) + ' ' + i.unit;
         });
         b.append(_n2);
         break;
@@ -840,7 +1132,7 @@ function body(i) {
           textContent: "> ".concat(i.limit, " ").concat(i.unit)
         });
         updaters.push(function () {
-          var r = val(i.ch) !== null && val(i.ch) > i.limit;
+          var r = vOf(i.ch) !== null && vOf(i.ch) > i.limit;
           if (b.parentElement) b.parentElement.classList.toggle('ringing', r);
           if (r && !b.dataset.r) if (navigator.vibrate) navigator.vibrate(400);
           b.dataset.r = r ? '1' : '';
@@ -891,25 +1183,36 @@ function body(i) {
         break;
       }
     case 'list':
-      var _loop = function _loop() {
-        var _arr3$_i = _slicedToArray(_arr3[_i3], 3),
-          n = _arr3$_i[0],
-          c = _arr3$_i[1],
-          u = _arr3$_i[2];
-        var v = h('b');
-        updaters.push(function () {
-          return v.textContent = fmt(val(c)) + ' ' + u;
-        });
-        b.append(h('div', {
-          className: 'row'
-        }, h('span', {
-          textContent: n
-        }), v));
-      };
-      for (var _i3 = 0, _arr3 = [['الرطوبة', 'HUM', '%'], ['الحرارة', 'TEMP', '°C']]; _i3 < _arr3.length; _i3++) {
-        _loop();
+      {
+        var rows = Array.isArray(i.rows) && i.rows.length ? i.rows : [['الرطوبة', 'HUM', '%'], ['الحرارة', 'TEMP', '°C']];
+        var _iterator4 = _createForOfIteratorHelper(rows),
+          _step4;
+        try {
+          var _loop2 = function _loop2() {
+            var _step4$value = _slicedToArray(_step4.value, 3),
+              n = _step4$value[0],
+              c = _step4$value[1],
+              u = _step4$value[2];
+            var v = h('b');
+            updaters.push(function () {
+              return v.textContent = fmt(vOf(c)) + ' ' + u;
+            });
+            b.append(h('div', {
+              className: 'row'
+            }, h('span', {
+              textContent: n
+            }), v));
+          };
+          for (_iterator4.s(); !(_step4 = _iterator4.n()).done;) {
+            _loop2();
+          }
+        } catch (err) {
+          _iterator4.e(err);
+        } finally {
+          _iterator4.f();
+        }
+        break;
       }
-      break;
     case 'schedule':
       {
         var _t4 = h('button');
@@ -917,7 +1220,7 @@ function body(i) {
           return _t4.textContent = i.active ? "".concat(i.on, " \u2190 ").concat(i.off) : 'غير مفعّلة';
         };
         _t4.onclick = function () {
-          if (DESIGNER) props(i);
+          if (DESIGNER && editing) props(i);
         };
         show();
         b.append(_t4);
@@ -927,14 +1230,112 @@ function body(i) {
   return b;
 }
 
+/* ---------- pages / tabs ---------- */
+function editPage(p) {
+  var name = h('input', {
+    value: p.name
+  });
+  var ok = h('button', {
+      textContent: 'حفظ'
+    }),
+    del = h('button', {
+      textContent: 'حذف الصفحة'
+    });
+  ok.onclick = function () {
+    var v = name.value.trim();
+    if (v) p.name = v.slice(0, 24);
+    saveLayout();
+    $('dlg').close();
+    renderTabs();
+  };
+  del.disabled = pages.length <= 1;
+  del.onclick = function () {
+    if (pages.length <= 1) return;
+    pages = pages.filter(function (x) {
+      return x.id !== p.id;
+    });
+    if (activePageId === p.id) activePageId = pages[0].id;
+    saveLayout();
+    $('dlg').close();
+    render();
+  };
+  open_(h('h3', {
+    textContent: 'إعدادات الصفحة'
+  }), field('اسم الصفحة', name), ok, del);
+}
+function addPage() {
+  if (pages.length >= 12) return;
+  var p = mkPage('صفحة ' + (pages.length + 1));
+  pages.push(p);
+  activePageId = p.id;
+  saveLayout();
+  render();
+}
+function renderTabs() {
+  var tb = $('tabs');
+  tb.replaceChildren();
+  tb.hidden = !DESIGNER && pages.length < 2;
+  var _iterator5 = _createForOfIteratorHelper(pages),
+    _step5;
+  try {
+    var _loop3 = function _loop3() {
+      var p = _step5.value;
+      var b = h('button', {
+        className: 'tab' + (p.id === activePageId ? ' on' : ''),
+        textContent: p.name
+      });
+      b.onclick = function () {
+        if (p.id === activePageId) return;
+        activePageId = p.id;
+        if (DESIGNER) $('screen').scrollTop = 0;else window.scrollTo(0, 0);
+        render();
+      };
+      if (DESIGNER) {
+        var ed = h('span', {
+          className: 'tedit',
+          title: 'تعديل الصفحة',
+          textContent: '✎'
+        });
+        ed.onclick = function (ev) {
+          ev.stopPropagation();
+          editPage(p);
+        };
+        b.append(ed);
+        b.oncontextmenu = function (ev) {
+          ev.preventDefault();
+          editPage(p);
+        };
+      }
+      tb.append(b);
+    };
+    for (_iterator5.s(); !(_step5 = _iterator5.n()).done;) {
+      _loop3();
+    }
+  } catch (err) {
+    _iterator5.e(err);
+  } finally {
+    _iterator5.f();
+  }
+  if (DESIGNER && pages.length < 12) {
+    var add = h('button', {
+      className: 'tab add',
+      title: 'إضافة صفحة',
+      textContent: '＋'
+    });
+    add.onclick = addPage;
+    tb.append(add);
+  }
+}
+
 /* ---------- layout and editor ---------- */
 var zoom = null; // designer zoom; null means "fit the window"
 // header height in screen units, and how much the 1200-wide design shrinks in the preview
-var BAR = 90,
+var BAR = 122,
   previewScale = function previewScale() {
     return view === 'p' ? 675 / 1200 : 1;
   };
 function fit() {
+  var items = curPage().items;
   var st = $('stage'),
     p = view === 'p',
     W = p ? 675 : 1200,
@@ -974,12 +1375,13 @@ var zoomNow = function zoomNow() {
 };
 /* put a new widget in the middle of what is visible now, whatever was scrolled or zoomed */
 function addItem(type) {
+  var page = curPage();
   var item = mk(type, 0, 0),
     stage = $('stage').getBoundingClientRect(),
     screen = $('screen').getBoundingClientRect(),
     work = $('work').getBoundingClientRect();
   var k = stage.width / 1200,
-    bar = $('bar').getBoundingClientRect().bottom;
+    bar = $('tabs').getBoundingClientRect().bottom;
   var left = Math.max(screen.left, work.left, 0),
     right = Math.min(screen.right, work.right, innerWidth);
   var top = Math.max(bar, work.top, 0),
@@ -989,7 +1391,7 @@ function addItem(type) {
   };
   item.x = Math.max(0, Math.min(1200 - item.w, snap(((left + right) / 2 - stage.left) / k - item.w / 2)));
   item.y = Math.max(0, snap(((top + bottom) / 2 - stage.top) / k - item.h / 2));
-  items.push(item);
+  page.items.push(item);
   saveLayout();
   subscribe();
   render();
@@ -1007,6 +1409,9 @@ function setView(v) {
   refresh();
 }
 function render() {
+  renderTabs();
+  var page = curPage(),
+    items = page.items;
   cameraStops.forEach(function (f) {
     return f();
   });
@@ -1018,7 +1423,7 @@ function render() {
     return (b.type === 'panel') - (a.type === 'panel');
   }).map(function (i) {
     var e = h('div', {
-      className: "w ".concat(i.type, " ").concat(paint(i.color))
+      className: "w ".concat(i.type, " ").concat(paint(i.color)).concat(i.locked ? ' locked' : '')
     });
     var place = function place() {
       return Object.assign(e.style, {
@@ -1029,17 +1434,22 @@ function render() {
       });
     };
     place();
-    var title = h('div', {
-      className: 't',
-      textContent: i.name
-    });
+    var dObj = getDev(i.devId || activeDevId),
+      title = h('div', {
+        className: 't',
+        textContent: i.name
+      });
+    var tags = DESIGNER && devices.length > 1 && !['panel', 'label'].includes(i.type) ? [h('span', {
+      className: 'devtag',
+      textContent: dObj.name
+    })] : [];
     if (i.type === 'switch' && i.h < 110) {
       var b = body(i);
       b.style.flex = '0';
       e.classList.add('switch');
       e.style.alignItems = 'center';
-      e.append(title, b);
-    } else _callSpread(e.append, e, [title].concat(_toConsumableArray(['panel', 'label'].includes(i.type) ? [] : [body(i)])));
+      e.append.apply(e, [title].concat(tags, [b]));
+    } else _callSpread(e.append, e, [title].concat(_toConsumableArray(tags), _toConsumableArray(['panel', 'label'].includes(i.type) ? [] : [body(i)])));
     if (editing) {
       var grip = h('div', {
         className: 'grip'
@@ -1075,6 +1485,7 @@ function drag(e, grip, i, place) {
       };
     if (Math.abs(dx) + Math.abs(dy) > 6) s.moved = true;
     if (!s.moved) return;
+    if (i.locked) return;
     if (s.size) {
       i.w = Math.max(100, Math.min(s.x + s.w, snap(s.w - dx)));
       i.x = s.x + s.w - i.w;
@@ -1123,14 +1534,37 @@ function props(i) {
     });
     return field(label, f[k]);
   };
-  var rows = [input('name', 'الاسم'), input('color', 'اللون', 'color')];
-  if (t[4]) {
-    f.ch = _callSpread(h, void 0, ['select', {}].concat(_toConsumableArray(t[4].map(function (c) {
+  var devSel = _callSpread(h, void 0, ['select', {}].concat(_toConsumableArray(devices.map(function (d) {
+    return h('option', {
+      value: d.id,
+      textContent: "".concat(d.name, " (").concat(d.board.toUpperCase(), ")")
+    });
+  }))));
+  devSel.value = i.devId || activeDevId;
+  var chSel = h('select', {});
+  var fillCh = function fillCh() {
+    if (!t[4]) return;
+    var dObj = getDev(devSel.value) || activeDev();
+    var opts = i.type === 'switch' || i.type === 'push' || i.type === 'schedule' ? boardOutFor(dObj.board) : i.type === 'slider' || i.type === 'fan' ? boardPwmFor(dObj.board) : i.type === 'knob' ? ['HSET'] : boardInFor(dObj.board);
+    var list = _toConsumableArray(opts);
+    _callSpread(chSel.replaceChildren, chSel, _toConsumableArray(list.map(function (c) {
       return h('option', {
+        value: c,
         textContent: c
       });
-    }))));
-    f.ch.value = i.ch;
+    })));
+    chSel.value = boardChFor(dObj.board, i.type, i.ch);
+  };
+  fillCh();
+  devSel.onchange = function () {
+    fillCh();
+    if (i.type === 'slider' && f.max && Object.values(BOARDS).some(function (b) {
+      return +f.max.value === b.pwmMax;
+    })) f.max.value = boardSpecFor(getDev(devSel.value).board).pwmMax;
+  };
+  var rows = [input('name', 'الاسم'), field('اللوحة', devSel), input('color', 'اللون', 'color')];
+  if (t[4]) {
+    f.ch = chSel;
     rows.push(field('القناة', f.ch));
   }
   if (['gauge', 'knob', 'bar', 'slider', 'chart'].includes(i.type)) rows.push(input('min', 'أدنى قيمة', 'number'), input('max', 'أعلى قيمة', 'number'));
@@ -1145,21 +1579,60 @@ function props(i) {
     });
     rows.push(field('مفعّلة (تعمل والتطبيق مفتوح)', f.active));
   }
+  var lockChk = h('input', {
+    type: 'checkbox',
+    checked: !!i.locked
+  });
+  rows.push(field('قفل الموضع والحجم', lockChk));
   var ok = h('button', {
       textContent: 'حفظ'
+    }),
+    dup = h('button', {
+      textContent: 'تكرار'
+    }),
+    snapBtn = h('button', {
+      textContent: 'محاذاة للشبكة'
     }),
     del = h('button', {
       textContent: 'حذف العنصر'
     });
   ok.onclick = function () {
+    i.devId = devSel.value;
+    i.locked = lockChk.checked;
     for (var k in f) i[k] = f[k].type === 'checkbox' ? f[k].checked : f[k].type === 'number' ? +f[k].value : f[k].value;
     saveLayout();
     $('dlg').close();
     subscribe();
     render();
   };
+  dup.onclick = function () {
+    var p = curPage(),
+      copy = Object.assign({}, i, {
+        id: Date.now() + nextId++,
+        x: Math.min(1200 - i.w, i.x + 20),
+        y: i.y + 20,
+        locked: false
+      });
+    p.items.push(copy);
+    saveLayout();
+    $('dlg').close();
+    render();
+  };
+  snapBtn.onclick = function () {
+    var s = function s(v) {
+      return Math.round(v / 20) * 20;
+    };
+    i.x = s(i.x);
+    i.y = s(i.y);
+    i.w = Math.max(100, s(i.w));
+    i.h = Math.max(50, s(i.h));
+    saveLayout();
+    $('dlg').close();
+    render();
+  };
   del.onclick = function () {
-    items = items.filter(function (x) {
+    var p = curPage();
+    p.items = p.items.filter(function (x) {
       return x !== i;
     });
     saveLayout();
@@ -1168,7 +1641,9 @@ function props(i) {
   };
   _callSpread(open_, void 0, [h('h3', {
     textContent: t[0]
-  })].concat(rows, [ok, del]));
+  })].concat(_toConsumableArray(rows), [h('div', {
+    className: 'w-actions'
+  }, ok, dup, snapBtn, del)]));
 }
 if (DESIGNER) $('add').onclick = function () {
   return open_(h('h3', {
@@ -1180,7 +1655,6 @@ if (DESIGNER) $('add').onclick = function () {
       textContent: TYPES[k][0]
     });
     b.onclick = function () {
-      var t = TYPES[k];
       $('dlg').close();
       addItem(k);
     };
@@ -1204,51 +1678,72 @@ function codeBox() {
       textContent: 'تطبيق الرمز'
     });
   ok.onclick = function () {
-    var list = fromCode(box.value);
-    if (!list) {
+    var obj = fromCode(box.value);
+    if (!obj) {
       note.textContent = 'الرمز غير صحيح أو ناقص';
       return;
     }
     $('dlg').close();
-    apply(list);
+    apply(obj);
   };
   return [box, ok, note];
 }
 /* ---------- app settings ---------- */
 function appMenu() {
-  var ip = ipInput(),
-    d = h('input', {
+  var d = h('input', {
       type: 'checkbox',
       checked: demo
     }),
     ok = h('button', {
       textContent: 'حفظ واتصال'
     });
+  var ips = devices.map(function (x) {
+    return h('input', {
+      value: x.ip,
+      dir: 'ltr'
+    });
+  });
   ok.onclick = function () {
-    store.set('ip', ip.value.trim());
+    devices.forEach(function (x, k) {
+      return x.ip = ips[k].value.trim() || x.ip;
+    });
+    devices = cleanDevices(devices);
+    saveDevices();
+    saveLayout();
     store.set('demo', d.checked);
     location.reload();
   };
   _callSpread(open_, void 0, [h('h3', {
     textContent: 'الإعدادات'
-  }), field('عنوان ESP32', ip), field('وضع تجريبي (قيم وهمية)', d), ok, h('h3', {
+  })].concat(_toConsumableArray(devices.map(function (x, k) {
+    return field('عنوان ' + x.name, ips[k]);
+  })), [field('وضع تجريبي (قيم وهمية)', d), ok, h('h3', {
     textContent: 'تصميم برمز نصي'
-  })].concat(_toConsumableArray(codeBox())));
+  })], _toConsumableArray(codeBox())));
 }
 /* ---------- designer actions ---------- */
 function sendToBoard() {
-  var ip = ipInput(),
+  var main = devices[0],
+    ip = h('input', {
+      value: main.ip,
+      dir: 'ltr'
+    }),
     note = h('div'),
     ok = h('button', {
       textContent: 'إرسال'
     });
   ok.onclick = function () {
-    var msg = 'LAYOUT=' + JSON.stringify(items);
+    var host = ip.value.trim() || main.ip;
+    main.ip = host;
+    devices = cleanDevices(devices);
+    saveDevices();
+    saveLayout();
+    renderDevs();
+    var msg = 'LAYOUT=' + JSON.stringify(packed());
     if (new Blob([msg]).size > 14000) {
-      note.textContent = 'التصميم كبير جداً. احذف بعض العناصر';
+      note.textContent = 'التصميم كبير جداً. احذف بعض العناصر أو الصفحات';
       return;
     }
-    store.set('ip', ip.value.trim());
     note.textContent = 'جارٍ الإرسال…';
     ok.disabled = true;
     var sock, timer;
@@ -1262,7 +1757,7 @@ function sendToBoard() {
       }
     };
     try {
-      sock = new WebSocket('ws://' + ip.value.trim() + ':81/');
+      sock = new WebSocket(/:\d+$/.test(host) ? 'ws://' + host + '/' : 'ws://' + host + ':81/');
     } catch (e) {
       done('عنوان غير صحيح');
       return;
@@ -1281,8 +1776,8 @@ function sendToBoard() {
     };
   };
   open_(h('h3', {
-    textContent: 'إرسال إلى اللوحة'
-  }), field('عنوان ESP32', ip), ok, note);
+    textContent: 'إرسال إلى اللوحة الرئيسية (' + main.name + ')'
+  }), field('عنوان IP', ip), ok, note);
 }
 function showCode() {
   var box = h('textarea', {
@@ -1319,18 +1814,199 @@ function designerMenu() {
     };
     return b;
   };
+  var usedKB = 0;
+  try {
+    usedKB = Math.round(JSON.stringify(localStorage).length / 1024);
+  } catch (e) {}
+  var memNote = h('div', {
+    className: 'dev-meta',
+    textContent: "\u0645\u0633\u0627\u062D\u0629 \u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0627\u0644\u0645\u062D\u0644\u064A\u0629: ".concat(usedKB, " KB")
+  });
   _callSpread(open_, void 0, [h('h3', {
     textContent: 'خيارات'
-  }), confirmed('استرجاع التصميم الأصلي', preset), confirmed('لوحة فارغة', function () {
-    return [];
-  }), h('h3', {
+  }), confirmed('استرجاع التصميم الأصلي', function () {
+    return {
+      pages: preset()
+    };
+  }), confirmed('لوحة فارغة', function () {
+    return {
+      pages: [mkPage('الرئيسية')]
+    };
+  }), memNote, h('h3', {
     textContent: 'فتح تصميم من رمز'
   })].concat(_toConsumableArray(codeBox())));
 }
 $('menu').onclick = DESIGNER ? designerMenu : appMenu;
+function openDevicesDlg() {
+  var listBox = h('div');
+  var _redraw = function redraw() {
+    _callSpread(listBox.replaceChildren, listBox, _toConsumableArray(devices.map(function (d, idx) {
+      var nameIn = h('input', {
+        value: d.name,
+        style: 'width:110px'
+      });
+      var ipIn = h('input', {
+        value: d.ip,
+        dir: 'ltr',
+        style: 'width:130px'
+      });
+      var bSel = h('select', {}, h('option', {
+        value: 'esp32',
+        textContent: 'ESP32'
+      }), h('option', {
+        value: 'esp8266',
+        textContent: 'ESP8266'
+      }));
+      bSel.value = d.board;
+      var saveBtn = h('button', {
+        textContent: 'حفظ'
+      });
+      saveBtn.onclick = function () {
+        var prevBoard = d.board;
+        var prevMax = boardSpecFor(prevBoard).pwmMax;
+        d.name = nameIn.value.trim() || 'لوحة ' + (idx + 1);
+        d.ip = ipIn.value.trim() || '192.168.4.1';
+        d.board = bSel.value;
+        var nextMax = boardSpecFor(d.board).pwmMax;
+        if (prevMax !== nextMax) {
+          allItems().forEach(function (it) {
+            if (it.type === 'slider' && (it.devId || activeDevId) === d.id && it.max === prevMax) it.max = nextMax;
+          });
+          saveLayout();
+        }
+        devices = cleanDevices(devices);
+        saveDevices();
+        _redraw();
+        renderDevs();
+        render();
+        if (!DESIGNER) connectDev(d);
+      };
+      var delBtn = h('button', {
+        textContent: '✕',
+        disabled: devices.length <= 1
+      });
+      delBtn.onclick = function () {
+        if (devices.length <= 1) return;
+        var removed = devices.splice(idx, 1)[0];
+        clearTimeout(retries[removed.id]);
+        if (sockets[removed.id]) {
+          sockets[removed.id].onclose = null;
+          sockets[removed.id].close();
+          delete sockets[removed.id];
+        }
+        for (var _i6 = 0, _Object$keys4 = Object.keys(outputs); _i6 < _Object$keys4.length; _i6++) {
+          var k = _Object$keys4[_i6];
+          if (k.startsWith(removed.id + '::')) delete outputs[k];
+        }
+        for (var _i7 = 0, _Object$keys5 = Object.keys(hist); _i7 < _Object$keys5.length; _i7++) {
+          var _k3 = _Object$keys5[_i7];
+          if (_k3.startsWith(removed.id + '::')) delete hist[_k3];
+        }
+        for (var _i8 = 0, _Object$keys6 = Object.keys(values); _i8 < _Object$keys6.length; _i8++) {
+          var _k4 = _Object$keys6[_i8];
+          if (_k4.startsWith(removed.id + '::')) delete values[_k4];
+        }
+        store.set('outputs', outputs);
+        if (!demo) store.set('history', hist);
+        if (activeDevId === removed.id) activeDevId = devices[0].id;
+        allItems().forEach(function (it) {
+          if (it.devId === removed.id) {
+            var t = devices[0];
+            it.devId = t.id;
+            it.ch = boardChFor(t.board, it.type, it.ch);
+          }
+        });
+        saveLayout();
+        saveDevices();
+        _redraw();
+        renderDevs();
+        render();
+      };
+      var reBtn = h('button', {
+        textContent: '↻',
+        title: 'إعادة اتصال'
+      });
+      reBtn.onclick = function () {
+        if (!DESIGNER) connectDev(d);
+      };
+      var ls = devLastSeen[d.id] ? new Date(devLastSeen[d.id]).toLocaleTimeString('en-GB').slice(0, 8) : '—';
+      var stLbl = h('span', {
+        className: 'dev-pill ' + (demo || devStatus[d.id] === 'متصل' ? 'ok' : 'bad'),
+        textContent: demo ? 'تجريبي' : devStatus[d.id] || 'غير متصل'
+      });
+      var metaLbl = h('span', {
+        className: 'dev-meta',
+        textContent: 'آخر تحديث: ' + ls
+      });
+      return h('div', {
+        className: 'dev-row'
+      }, nameIn, ipIn, bSel, stLbl, metaLbl, saveBtn, reBtn, delBtn);
+    })));
+  };
+  _redraw();
+  var addBtn = h('button', {
+    textContent: '＋ إضافة لوحة'
+  });
+  addBtn.onclick = function () {
+    if (devices.length >= 8) return;
+    var n = devices.length + 1;
+    // other boards join the network with a fixed address: .10, .11, ...
+    var nd = {
+      id: 'dev_' + Date.now().toString(36),
+      name: 'لوحة ' + n,
+      ip: '192.168.4.' + (n + 8),
+      board: 'esp8266'
+    };
+    devices.push(nd);
+    activeDevId = nd.id;
+    saveLayout();
+    saveDevices();
+    _redraw();
+    renderDevs();
+    render();
+  };
+  var moveSel = _callSpread(h, void 0, ['select', {}].concat(_toConsumableArray(devices.map(function (d) {
+    return h('option', {
+      value: d.id,
+      textContent: "".concat(d.name, " (").concat(d.board.toUpperCase(), ")")
+    });
+  }))));
+  moveSel.value = activeDevId;
+  var moveBtn = h('button', {
+    textContent: 'نقل عناصر الصفحة الحالية'
+  });
+  moveBtn.onclick = function () {
+    var target = getDev(moveSel.value) || activeDev();
+    var p = curPage();
+    p.items.forEach(function (it) {
+      it.devId = target.id;
+      if (it.type === 'slider') it.max = boardSpecFor(target.board).pwmMax;
+      if (TYPES[it.type] && TYPES[it.type][4]) it.ch = boardChFor(target.board, it.type, it.ch);
+    });
+    saveLayout();
+    $('dlg').close();
+    render();
+  };
+  open_(h('h3', {
+    textContent: 'إدارة اللوحات'
+  }), h('div', {
+    textContent: 'اللوحة الأولى هي الرئيسية: تنشئ الشبكة وتحفظ التصميم. الباقي يتصل بها.'
+  }), listBox, addBtn, h('h3', {
+    textContent: 'نقل عناصر الصفحة'
+  }), h('div', {
+    className: 'dev-row'
+  }, moveSel, moveBtn));
+}
+if (DESIGNER) $('devsBtn').onclick = openDevicesDlg;
 if (DESIGNER) {
   $('send').onclick = sendToBoard;
   $('code').onclick = showCode;
+  $('simMode').onclick = function () {
+    editing = !editing;
+    $('simMode').textContent = editing ? 'تحرير' : 'تشغيل تجريبي';
+    renderDevs();
+    render();
+  };
   $('land').onclick = function () {
     return setView('l');
   };
@@ -1359,24 +2035,27 @@ var lastSched = {};
 function tick() {
   var now = new Date().toLocaleTimeString('en-GB').slice(0, 5);
   $('clock').textContent = now;
-  items.filter(function (i) {
+  allItems().filter(function (i) {
     return !DESIGNER && i.type === 'schedule' && i.active && i.on !== i.off;
   }).forEach(function (i) {
+    var did = i.devId || activeDevId;
     var want = (i.on < i.off ? now >= i.on && now < i.off : now >= i.on || now < i.off) ? 1 : 0;
-    var key = i.ch + i.on + i.off;
+    var key = did + ':' + i.ch + i.on + i.off;
     if (lastSched[i.id] !== key + want) {
       lastSched[i.id] = key + want;
-      output(i.ch, want);
+      output(i.ch, want, did);
     }
   });
   if (demo) {
     var t = Date.now() / 8000;
-    receive('TEMP', Math.round((23 + 4 * Math.sin(t)) * 10) / 10);
-    receive('HUM', Math.round(45 + 12 * Math.cos(t / 2)));
-    items.filter(function (i) {
+    devices.forEach(function (d, idx) {
+      receive('TEMP', Math.round((23 + 4 * Math.sin(t + idx)) * 10) / 10, d.id);
+      receive('HUM', Math.round(45 + 12 * Math.cos(t / 2 + idx)), d.id);
+    });
+    allItems().filter(function (i) {
       return /^A\d+$/.test(i.ch);
     }).forEach(function (i) {
-      return receive(i.ch, Math.round(50 + 40 * Math.sin(t)));
+      return receive(i.ch, Math.round(50 + 40 * Math.sin(t)), i.devId || activeDevId);
     });
   }
 }
