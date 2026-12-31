@@ -62,6 +62,20 @@ table{width:100%;border-collapse:collapse;text-align:center}td,th{border-bottom:
 .w-actions{display:flex;flex-wrap:wrap;margin-top:6px}.w-actions button{margin:3px}
 .dev-meta{font-size:11px;color:#8b98bd}
 .mode-pill{border-color:#22d3ee;color:#22d3ee}
+.tg.round{width:56px;height:56px;border-radius:50%}
+.tg.round i{display:none}.tg.round span,.tg.round.on span{text-align:center;padding:0}
+.tg.box{width:80px;border-radius:9px}.tg.box i{border-radius:6px}.tg.box.on i{right:36px}
+.big.huge{font-size:52px}
+.vessel{position:relative;width:70px;border:3px solid #64748b;border-radius:8px 8px 14px 14px;overflow:hidden}
+.vessel i{position:absolute;left:0;right:0;bottom:0}
+.joy{position:relative;border-radius:50%;background:#0d1630;border:3px solid #2a3a66;touch-action:none}
+.joy i{position:absolute;left:50%;top:50%;width:36%;height:36%;margin:-18% 0 0 -18%;border-radius:50%;background:#22d3ee;box-shadow:0 0 16px #22d3ee}
+.arrows{position:relative;direction:ltr}
+.arrows button{position:absolute;width:32%;height:32%;font-size:30px;padding:0;touch-action:none}
+.arrows button:active{background:#22d3ee;color:#04121a}
+.arrows .u{left:34%;top:0}.arrows .d{left:34%;bottom:0}.arrows .l{left:0;top:34%}.arrows .r{right:0;top:34%}
+.swatches{display:flex;flex-wrap:wrap;justify-content:center}
+.swatches button{width:44px;height:44px;margin:4px;border-radius:50%;padding:0}
 body{height:100vh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 header{flex:none;flex-wrap:wrap;border-bottom:1px solid #1d2b52;padding:8px 12px}
 header>*{margin:3px 5px}
@@ -152,13 +166,24 @@ const boardSpecFor=b=>BOARDS[b]||BOARDS.esp32;
 const boardOutFor=b=>boardSpecFor(b).out;
 const boardPwmFor=b=>boardSpecFor(b).pwm;
 const boardInFor=b=>boardSpecFor(b).in;
-const boardChFor=(b,type,ch)=>{
+/* channels that a widget type can use on a board */
+function chList(b,type){
  const s=boardSpecFor(b);
- if(type==='switch'||type==='push'||type==='schedule')return s.out.includes(ch)?ch:s.out[0];
- if(type==='slider'||type==='fan')return s.pwm.includes(ch)?ch:s.pwm[0];
- if(type==='gauge'||type==='bar'||type==='value'||type==='led'||type==='alarm'||type==='data'||type==='chart')return s.in.includes(ch)?ch:s.in[0];
- return ch;
-};
+ if(type==='switch'||type==='push'||type==='schedule')return s.out;
+ if(type==='slider'||type==='fan')return s.pwm;
+ if(type==='servo')return s.out.map(c=>'S'+c.slice(1));
+ if(type==='knob')return['HSET',...s.pwm];
+ if(type==='joystick')return['JOY'];
+ if(type==='dpad')return['DIR'];
+ if(type==='rgb')return['RGB'];
+ if(['gauge','bar','tank','value','led','alarm','data','chart'].includes(type))return s.in;
+ return null;
+}
+const boardChFor=(b,type,ch)=>{const l=chList(b,type);return !l||l.includes(ch)?ch:l[0]};
+const ICONS=['','💡','🌀','🔥','❄️','💧','🚪','🔒','🔔','⚡','🏠','🛏️','🌱','📺','🚗','🌡️','☀️','🌙'];
+const STYLES={switch:[['مفتاح منزلق',''],['زر دائري','round'],['مربع اختيار','box']],push:[['مستطيل',''],['دائري','round']],gauge:[['قوس',''],['مؤشر بإبرة','needle'],['رقم فقط','number']]};
+const DEFAULT_LEVELS='إيقاف,0\nمنخفض,33\nمتوسط,66\nعالٍ,100',DEFAULT_ROWS='الرطوبة,HUM,%\nالحرارة,TEMP,°C';
+const parts=(text,fallback)=>String(text||fallback).split('\n').map(l=>l.split(',').map(x=>x.trim())).filter(p=>p[0]).slice(0,6);
 const saveDevices=()=>store.set('devices',devices);
 // type: [palette name, width, height, default channel, channel list, colour]
 const TYPES={
@@ -166,22 +191,27 @@ const TYPES={
  switch:['مفتاح',360,75,'D23',boardOutFor('esp32'),'#22d3ee'],
  push:['زر ضغط',180,100,'D22',boardOutFor('esp32'),'#22d3ee'],
  slider:['منزلق PWM',300,100,'P21',boardPwmFor('esp32'),'#22d3ee'],
- fan:['مستويات المروحة',180,260,'P5',boardPwmFor('esp32'),'#a855f7'],
+ fan:['مستويات (مروحة...)',180,260,'P5',boardPwmFor('esp32'),'#a855f7'],
  gauge:['عداد دائري',210,260,'TEMP',boardInFor('esp32'),'#fbbf24'],
- knob:['ضبط الرطوبة',210,260,'HSET',['HSET'],'#a855f7'],
+ knob:['مقبض ضبط',210,260,'HSET',()=>chList('esp32','knob'),'#a855f7'],
  bar:['مقياس عمودي',170,260,'HUM',boardInFor('esp32'),'#fb923c'],
  value:['بطاقة قيمة',285,110,'TEMP',boardInFor('esp32'),'#3b82f6'],
  led:['لمبة مؤشر',150,110,'A34',boardInFor('esp32'),'#4ade80'],
  alarm:['إنذار',285,110,'TEMP',boardInFor('esp32'),'#ff4d5e'],
  data:['سجل البيانات',285,110,'TEMP',boardInFor('esp32'),'#fb923c'],
  chart:['رسم بياني',690,310,'TEMP',boardInFor('esp32'),'#3b82f6'],
- list:['مراقبة الحديقة',480,160,'',null,'#4ade80'],
+ list:['قائمة قراءات',480,160,'',null,'#4ade80'],
  schedule:['جدولة',240,140,'D26',boardOutFor('esp32'),'#a855f7'],
  label:['عنوان',300,50,'',null,'#e8eefc'],
- camera:['كاميرا (بث مباشر)',400,320,'',null,'#ff4d5e']
+ camera:['كاميرا (بث مباشر)',400,320,'',null,'#ff4d5e'],
+ joystick:['عصا تحكم',300,320,'JOY',()=>['JOY'],'#22d3ee'],
+ dpad:['أزرار الاتجاه',300,320,'DIR',()=>['DIR'],'#22d3ee'],
+ rgb:['ألوان RGB',300,240,'RGB',()=>['RGB'],'#a855f7'],
+ servo:['محرك سيرفو',210,260,'S13',()=>chList('esp32','servo'),'#4ade80'],
+ tank:['خزان مستوى',170,260,'A34',()=>chList('esp32','tank'),'#3b82f6']
 };
 let nextId=1;
-const mk=(type,x,y,extra={})=>{const devId=extra.devId||activeDevId,b=(getDev(devId)||activeDev()).board,t=TYPES[type],ch=boardChFor(b,type,t[3]);return{id:Date.now()+nextId++,devId,type,x,y,w:t[1],h:t[2],ch,color:t[5],name:t[0],min:0,max:type==='slider'?boardSpecFor(b).pwmMax:100,unit:'',limit:25,on:'18:00',off:'23:00',active:false,...(type==='camera'?{url:'http://192.168.43.50:81/stream'}:{}),...extra}};
+const mk=(type,x,y,extra={})=>{const devId=extra.devId||activeDevId,b=(getDev(devId)||activeDev()).board,t=TYPES[type],ch=boardChFor(b,type,t[3]);return{id:Date.now()+nextId++,devId,type,x,y,w:t[1],h:t[2],ch,color:t[5],name:t[0],min:0,max:type==='slider'?boardSpecFor(b).pwmMax:type==='servo'?180:100,unit:'',limit:25,on:'18:00',off:'23:00',active:false,...(type==='camera'?{url:'http://192.168.43.50:81/stream'}:{}),...extra}};
 const mkPage=(name,items=[])=>({id:'p_'+(Date.now()+nextId++),name:String(name||'صفحة').slice(0,24),items});
 function preset(){return[
  mkPage('الرئيسية',[
@@ -210,7 +240,7 @@ function cleanItems(list){
   const i=mk(x.type,0,0);
   for(const k of ['id','x','y','w','h','min','max','limit'])if(typeof x[k]==='number'&&isFinite(x[k]))i[k]=x[k];
   if(typeof x.devId==='string'&&x.devId)i.devId=x.devId.slice(0,16);
-  for(const k of ['ch','name','unit','on','off','url'])if(typeof x[k]==='string')i[k]=x[k].slice(0,k==='url'?200:60);
+  for(const k of ['ch','name','unit','on','off','url','icon','style','opts'])if(typeof x[k]==='string')i[k]=x[k].slice(0,k==='url'?200:k==='opts'?300:60);
   if(/^#[0-9a-fA-F]{6}$/.test(x.color))i.color=x.color;
   if(i.url)i.url=moved(i.url);
   i.active=x.active===true;i.locked=x.locked===true;out.push(i);
@@ -353,7 +383,7 @@ function output(ch,v,devId){
  const did=devId||activeDevId;
  devLastSeen[did]=Date.now();
  const k=keyOf(did,ch);
- outputs[k]=v;store.set('outputs',outputs);sendTo(did,ch+'='+v);refresh();
+ if(!/^(JX|JY|DIR)$/.test(ch)){outputs[k]=v;store.set('outputs',outputs)}sendTo(did,ch+'='+v);refresh();
 }
 function receive(ch,v,devId){
  const did=devId||activeDevId;
@@ -441,13 +471,22 @@ function arc(i,setter){
  const path='M 43 157 A 80 80 0 1 1 157 157';
  s.innerHTML=`<path d="${path}" fill="none" stroke="#ffffff18" stroke-width="15" stroke-linecap="round"/><path class="v" d="${path}" fill="none" stroke="${i.color}" stroke-width="15" stroke-linecap="round"/><text x="100" y="110" text-anchor="middle" fill="${i.color}" font-size="40" font-weight="bold"></text><text x="100" y="138" text-anchor="middle" fill="#cbd5f5" font-size="18"></text><text x="40" y="188" text-anchor="middle" fill="#8b98bd" font-size="14">${+i.min}</text><text x="160" y="188" text-anchor="middle" fill="#8b98bd" font-size="14">${+i.max}</text>`;
  box.append(s);const bar=s.querySelector('.v'),txt=s.querySelectorAll('text');txt[1].textContent=i.unit;
- const draw=v=>{const f=v===null?0:Math.max(0,Math.min(1,(v-i.min)/(i.max-i.min||1)));bar.style.strokeDasharray=`${f*377} 800`;bar.style.opacity=f?1:0;txt[0].textContent=fmt(v)};
+ let needle=null;
+ if(i.style==='needle'&&!setter){
+  needle=document.createElementNS(NS,'line');for(const [a,v] of [['x1',100],['y1',100],['x2',100],['y2',38],['stroke','#fff'],['stroke-width',4],['stroke-linecap','round']])needle.setAttribute(a,v);
+  s.appendChild(needle);txt[0].setAttribute('y','152');txt[0].setAttribute('font-size','28');txt[1].setAttribute('y','172');
+ }
+ const draw=v=>{const f=v===null?0:Math.max(0,Math.min(1,(v-i.min)/(i.max-i.min||1)));bar.style.strokeDasharray=`${f*377} 800`;bar.style.opacity=f?1:0;txt[0].textContent=fmt(v);if(needle)needle.setAttribute('transform',`rotate(${f*270-135} 100 100)`)};
  if(setter){
   let v=null;const at=e=>{const r=s.getBoundingClientRect();let a=Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI;a=(a-135+360)%360;if(a>270)a=a>315?0:270;v=Math.round(+i.min+a/270*(i.max-i.min));draw(v)};
   s.style.touchAction='none';
-  gesture(s,e=>{if(editing)return false;at(e)},at,()=>{if(v!==null){output(i.ch,v,i.devId||activeDevId);v=null}});
+  gesture(s,e=>{if(editing)return false;at(e)},at,()=>{if(v!==null){
+   // a PWM knob shows the user's range and sends the board's range
+   const did=i.devId||activeDevId,pwm=/^P\d/.test(i.ch);
+   output(i.ch,pwm?Math.round((v-i.min)/(i.max-i.min||1)*boardSpecFor(getDev(did).board).pwmMax):v,did);v=null}});
  }
- updaters.push(()=>draw(valFor(i.devId||activeDevId,i.ch)));return box;
+ updaters.push(()=>{const did=i.devId||activeDevId,x=valFor(did,i.ch);
+  draw(x!==null&&setter&&/^P\d/.test(i.ch)?Math.round(+i.min+x/boardSpecFor(getDev(did).board).pwmMax*(i.max-i.min)):x)});return box;
 }
 function drawChart(cv,i,range){
  const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight,g=cv.getContext('2d');if(!W||!H)return;
@@ -469,12 +508,31 @@ function body(i){
  const did=i.devId||activeDevId,vOf=c=>valFor(did,c),b=h('div',{className:'body'}),on=()=>vOf(i.ch)>0;
  switch(i.type){
   case 'camera':camera(i,b);break;
-  case 'switch':{const t=h('button',{className:'tg'},h('i'),h('span'));t.onclick=()=>output(i.ch,on()?0:1,did);
+  case 'switch':{const t=h('button',{className:'tg'+(i.style?' '+i.style:'')},h('i'),h('span'));t.onclick=()=>output(i.ch,on()?0:1,did);
    updaters.push(()=>{t.classList.toggle('on',on());t.lastChild.textContent=on()?'ON':'OFF'});b.append(t);break}
-  case 'push':{const t=h('button',{className:'push',textContent:'اضغط'});t.style.height=Math.max(36,i.h-55)+'px';gesture(t,()=>{output(i.ch,1,did)},()=>{},()=>{const ok=keyOf(did,i.ch);if(outputs[ok])output(i.ch,0,did)});b.append(t);break}
+  case 'push':{const t=h('button',{className:'push',textContent:'اضغط'}),ph=Math.max(36,i.h-55);t.style.height=ph+'px';if(i.style==='round'){t.style.width=ph+'px';t.style.borderRadius='50%'}gesture(t,()=>{output(i.ch,1,did)},()=>{},()=>{const ok=keyOf(did,i.ch);if(outputs[ok])output(i.ch,0,did)});b.append(t);break}
   case 'slider':{const r=h('input',{type:'range',min:i.min,max:i.max}),n=h('span');r.oninput=()=>n.textContent=r.value;r.onchange=()=>output(i.ch,+r.value,did);updaters.push(()=>{if(document.activeElement!==r)r.value=vOf(i.ch)===null?i.min:vOf(i.ch);n.textContent=r.value});b.append(r,n);break}
-  case 'fan':{const dObj=getDev(did)||activeDev(),pwmMax=boardSpecFor(dObj.board).pwmMax;[['إيقاف',0],['منخفض',33],['متوسط',66],['عالٍ',100]].forEach(([n,p])=>{const v=Math.round(p/100*pwmMax),t=h('button',{className:'lv'},h('span',{textContent:n}),h('span',{textContent:p}));t.onclick=()=>output(i.ch,v,did);updaters.push(()=>t.classList.toggle('on',vOf(i.ch)===v));b.append(t)});break}
-  case 'gauge':return arc(i,false);
+  case 'fan':{const dObj=getDev(did)||activeDev(),pwmMax=boardSpecFor(dObj.board).pwmMax;for(const [n,p] of parts(i.opts,DEFAULT_LEVELS)){const v=Math.round(Math.max(0,Math.min(100,+p||0))/100*pwmMax),t=h('button',{className:'lv'},h('span',{textContent:n}),h('span',{textContent:+p||0}));t.onclick=()=>output(i.ch,v,did);updaters.push(()=>t.classList.toggle('on',vOf(i.ch)===v));b.append(t)}break}
+  case 'gauge':if(i.style==='number'){const n=h('div',{className:'big huge'});updaters.push(()=>n.textContent=fmt(vOf(i.ch))+' '+i.unit);b.append(n);break}return arc(i,false);
+  case 'servo':return arc(i,true);
+  case 'tank':{const th=Math.max(40,i.h-100),tank=h('div',{className:'vessel'}),water=h('i'),n=h('div',{className:'big'});tank.style.height=th+'px';water.style.background=i.color;tank.append(water);
+   updaters.push(()=>{const v=vOf(i.ch),f=v===null?0:Math.max(0,Math.min(1,(v-i.min)/(i.max-i.min||1)));water.style.height=f*(th-6)+'px';n.textContent=v===null?'—':Math.round(f*100)+'%'});b.append(tank,n);break}
+  case 'joystick':{const size=Math.max(80,Math.min(i.w-30,i.h-60)),pad=h('div',{className:'joy'}),stick=h('i');pad.style.width=pad.style.height=size+'px';pad.append(stick);
+   let last=0,sent='',later=0;
+   const move=(x,y,force)=>{stick.style.left=50+x*32+'%';stick.style.top=50+y*32+'%';
+    clearTimeout(later);const msg=Math.round(x*100)+','+Math.round(-y*100),now=Date.now();if(msg===sent)return;
+    // at most ten messages a second, but the final position is always delivered
+    if(!force&&now-last<100){later=setTimeout(()=>move(x,y,true),100-(now-last));return}sent=msg;last=now;
+    output('JX',Math.round(x*100),did);output('JY',Math.round(-y*100),did)};
+   const at=e=>{const r=pad.getBoundingClientRect();let x=(e.clientX-r.left)/r.width*2-1,y=(e.clientY-r.top)/r.height*2-1;const d=Math.sqrt(x*x+y*y);if(d>1){x/=d;y/=d}move(x,y)};
+   gesture(pad,e=>{if(editing)return false;at(e)},at,()=>move(0,0,true));b.append(pad);break}
+  case 'dpad':{const size=Math.max(90,Math.min(i.w-30,i.h-60)),pad=h('div',{className:'arrows'});pad.style.width=pad.style.height=size+'px';
+   for(const [label,code,cls] of [['▲',1,'u'],['◀',3,'l'],['▶',4,'r'],['▼',2,'d']]){const t=h('button',{className:cls,textContent:label});gesture(t,()=>{if(editing)return false;output('DIR',code,did)},()=>{},()=>output('DIR',0,did));pad.append(t)}
+   b.append(pad);break}
+  case 'rgb':{const box=h('div',{className:'swatches'}),level=h('input',{type:'range',min:5,max:100,value:store.get('rgbl_'+i.id,100)});
+   const push=()=>{const c=store.get('rgb_'+i.id,0),f=level.value/100;output('RGB',(Math.round((c>>16&255)*f)<<16)+(Math.round((c>>8&255)*f)<<8)+Math.round((c&255)*f),did)};
+   for(const c of [0xff0000,0xff8000,0xffff00,0x00ff00,0x00ffff,0x0000ff,0x8000ff,0xff00ff,0xffffff,0]){const t=h('button',{textContent:c?'':'✕',ariaLabel:c?'لون':'إطفاء'});t.style.background='#'+('00000'+c.toString(16)).slice(-6);t.onclick=()=>{store.set('rgb_'+i.id,c);push()};box.append(t)}
+   level.onchange=()=>{store.set('rgbl_'+i.id,+level.value);push()};b.append(box,level);break}
   case 'knob':return arc(i,true);
   case 'bar':{const n=h('div',{className:'big'}),t=h('div'),f=h('div');const th=Math.max(20,i.h-100);t.style.cssText=`position:relative;width:16px;height:${th}px;border-radius:9px;background:rgba(255,255,255,.12)`;f.style.cssText=`position:absolute;bottom:0;left:0;width:100%;border-radius:9px;background:${i.color};box-shadow:0 0 12px ${i.color}`;t.append(f);updaters.push(()=>{const v=vOf(i.ch);f.style.height=Math.max(0,Math.min(1,(v-i.min)/(i.max-i.min||1)))*th+'px';n.textContent=fmt(v)+i.unit});b.append(t,n);break}
   case 'value':{const n=h('div',{className:'big'});updaters.push(()=>n.textContent=fmt(vOf(i.ch))+' '+i.unit);b.append(n);break}
@@ -484,7 +542,7 @@ function body(i){
   case 'chart':{let range=36e5;const cv=h('canvas'),bar=h('div',{className:'rg'});
    [['5m',3e5],['15m',9e5],['1h',36e5],['6h',216e5],['24h',864e5]].forEach(([n,r])=>{const t=h('button',{textContent:n,className:r===range?'on':''});t.onclick=()=>{range=r;[...bar.children].forEach(c=>c.classList.toggle('on',c===t));refresh()};bar.append(t)});
    cv.style.height=Math.max(60,i.h-90)+'px';updaters.push(()=>drawChart(cv,i,range));b.append(cv,bar);break}
-  case 'list':{const rows=Array.isArray(i.rows)&&i.rows.length?i.rows:[['الرطوبة','HUM','%'],['الحرارة','TEMP','°C']];for(const [n,c,u] of rows){const v=h('b');updaters.push(()=>v.textContent=fmt(vOf(c))+' '+u);b.append(h('div',{className:'row'},h('span',{textContent:n}),v))}break}
+  case 'list':for(const [n,c,u] of parts(i.opts,DEFAULT_ROWS)){const v=h('b');updaters.push(()=>v.textContent=fmt(vOf(c))+' '+(u||''));b.append(h('div',{className:'row'},h('span',{textContent:n}),v))}break;
   case 'schedule':{const t=h('button');const show=()=>t.textContent=i.active?`${i.on} ← ${i.off}`:'غير مفعّلة';t.onclick=()=>{if(DESIGNER&&editing)props(i)};show();b.append(t);break}
  }
  return b;
@@ -567,7 +625,7 @@ function render(){
  cameraStops.forEach(f=>f());cameraStops=[];updaters=[];const st=$('stage');st.className=editing?'editing':'';
  st.replaceChildren(...[...items].sort((a,b)=>(b.type==='panel')-(a.type==='panel')).map(i=>{
   const e=h('div',{className:`w ${i.type} ${paint(i.color)}${i.locked?' locked':''}`});const place=()=>Object.assign(e.style,{left:i.x+'px',top:i.y+'px',width:i.w+'px',height:i.h+'px'});place();
-  const dObj=getDev(i.devId||activeDevId),title=h('div',{className:'t',textContent:i.name});
+  const dObj=getDev(i.devId||activeDevId),title=h('div',{className:'t',textContent:(i.icon?i.icon+' ':'')+i.name});
   const tags=DESIGNER&&devices.length>1&&!['panel','label'].includes(i.type)?[h('span',{className:'devtag',textContent:dObj.name})]:[];
   if(i.type==='switch'&&i.h<110){const b=body(i);b.style.flex='0';e.classList.add('switch');e.style.alignItems='center';e.append(title,...tags,b)}
   else e.append(title,...tags,...(['panel','label'].includes(i.type)?[]:[body(i)]));
@@ -651,7 +709,7 @@ function props(i){
  const fillCh=()=>{
   if(!t[4])return;
   const dObj=getDev(devSel.value)||activeDev();
-  const opts=(i.type==='switch'||i.type==='push'||i.type==='schedule')?boardOutFor(dObj.board):(i.type==='slider'||i.type==='fan')?boardPwmFor(dObj.board):(i.type==='knob')?['HSET']:boardInFor(dObj.board);
+  const opts=chList(dObj.board,i.type)||[];
   const list=[...opts];
   chSel.replaceChildren(...list.map(c=>h('option',{value:c,textContent:c})));
   chSel.value=boardChFor(dObj.board,i.type,i.ch);
@@ -663,8 +721,12 @@ function props(i){
  };
  const rows=[input('name','الاسم'),field('اللوحة',devSel),input('color','اللون','color')];
  if(t[4]){f.ch=chSel;rows.push(field('القناة',f.ch))}
- if(['gauge','knob','bar','slider','chart'].includes(i.type))rows.push(input('min','أدنى قيمة','number'),input('max','أعلى قيمة','number'));
+ if(['gauge','knob','bar','slider','chart','servo','tank'].includes(i.type))rows.push(input('min','أدنى قيمة','number'),input('max','أعلى قيمة','number'));
  if(['gauge','knob','bar','value','alarm'].includes(i.type))rows.push(input('unit','الوحدة'));
+ const choose=(k,label,options)=>{f[k]=h('select',{},...options.map(o=>h('option',{textContent:o[0],value:o[1]})));f[k].value=i[k]||'';rows.push(field(label,f[k]))};
+ choose('icon','الأيقونة',ICONS.map(c=>[c||'بدون',c]));
+ if(STYLES[i.type])choose('style','الشكل',STYLES[i.type]);
+ if(i.type==='fan'||i.type==='list'){f.opts=h('textarea',{rows:5,value:i.opts||(i.type==='fan'?DEFAULT_LEVELS:DEFAULT_ROWS)});rows.push(h('div',{textContent:i.type==='fan'?'المستويات، سطر لكل منها: الاسم,النسبة':'القراءات، سطر لكل منها: الاسم,القناة,الوحدة'}),f.opts)}
  if(i.type==='camera')rows.push(input('url','عنوان البث'));
  if(i.type==='alarm')rows.push(input('limit','حد الإنذار','number'));
  if(i.type==='schedule'){rows.push(input('on','وقت التشغيل','time'),input('off','وقت الإطفاء','time'));f.active=h('input',{type:'checkbox',checked:i.active});rows.push(field('مفعّلة (تعمل والتطبيق مفتوح)',f.active))}

@@ -3,6 +3,7 @@
 #include <ESP8266WiFi.h>
 #include <WebSocketsServer.h>
 #include <DHT.h>
+#include <Servo.h>
 #include <LittleFS.h>
 
 const char *LAYOUT_FILE = "/layout.json";
@@ -25,6 +26,47 @@ bool watchA0 = false;
 float target = -1;
 unsigned long last = 0;
 
+// Set up only when the matching widget is first used.
+const int MOTOR[] = {5, 4, 14, 12};      // L298N IN1, IN2, IN3, IN4 (joystick and arrows)
+const int RGB_PINS[] = {13, 12, 15};          // red, green, blue (common cathode)
+int joyX = 0, joyY = 0;
+bool driving = false;
+Servo servos[9];
+
+void drive(int left, int right) {          // -100..100 for each side
+  driving = left || right;
+  int speed[] = {left, right};
+  for (int side = 0; side < 2; side++) {
+    int v = constrain(speed[side], -100, 100);
+    int a = MOTOR[side * 2], b = MOTOR[side * 2 + 1];
+    pinMode(a, OUTPUT);
+    pinMode(b, OUTPUT);
+    analogWrite(a, v > 0 ? v * 1023 / 100 : 0);
+    analogWrite(b, v < 0 ? -v * 1023 / 100 : 0);
+  }
+}
+
+// Returns true when the message was a motion or colour command.
+bool extra(const String &key, int value) {
+  if (key == "JX") { joyX = value; drive(joyY + joyX, joyY - joyX); }
+  else if (key == "JY") { joyY = value; drive(joyY + joyX, joyY - joyX); }
+  else if (key == "DIR") {                 // 0 stop, 1 forward, 2 back, 3 left, 4 right
+    if (value == 1) drive(100, 100);
+    else if (value == 2) drive(-100, -100);
+    else if (value == 3) drive(-70, 70);
+    else if (value == 4) drive(70, -70);
+    else drive(0, 0);
+  }
+  else if (key == "RGB") {
+    for (int i = 0; i < 3; i++) {
+      pinMode(RGB_PINS[i], OUTPUT);
+      analogWrite(RGB_PINS[i], ((value >> (16 - 8 * i)) & 255) * 1023 / 255);
+    }
+  }
+  else return false;
+  return true;
+}
+
 int gpioFor(int label) {
   for (const Pin &p : PINS) if (p.label == label) return p.gpio;
   return -1;
@@ -37,8 +79,14 @@ void handle(const String &m) {
   String key = m.substring(0, eq);
   int value = m.substring(eq + 1).toInt();
   if (key == "HSET") { target = value; return; }
+  if (extra(key, value)) return;
   int gpio = gpioFor(key.substring(1).toInt());
   if (gpio < 0) return;
+  if (key[0] == 'S') {
+    int n = key.substring(1).toInt();
+    if (!servos[n].attached()) servos[n].attach(gpio);
+    servos[n].write(constrain(value, 0, 180));
+  }
   if (key[0] == 'D') { pinMode(gpio, OUTPUT); digitalWrite(gpio, value ? HIGH : LOW); }
   if (key[0] == 'P') { analogWrite(gpio, constrain(value, 0, 1023)); }
 }
@@ -63,6 +111,7 @@ void saveLayout(uint8_t client, const String &json) {
 }
 
 void onEvent(uint8_t client, WStype_t type, uint8_t *data, size_t length) {
+  if (type == WStype_DISCONNECTED && driving) { joyX = joyY = 0; drive(0, 0); }
   if (type != WStype_TEXT) return;
   String m((const char *)data);
   if (m == "GET_LAYOUT") sendLayout(client);

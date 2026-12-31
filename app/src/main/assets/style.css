@@ -60,3 +60,17 @@ table{width:100%;border-collapse:collapse;text-align:center}td,th{border-bottom:
 .w-actions{display:flex;flex-wrap:wrap;margin-top:6px}.w-actions button{margin:3px}
 .dev-meta{font-size:11px;color:#8b98bd}
 .mode-pill{border-color:#22d3ee;color:#22d3ee}
+.tg.round{width:56px;height:56px;border-radius:50%}
+.tg.round i{display:none}.tg.round span,.tg.round.on span{text-align:center;padding:0}
+.tg.box{width:80px;border-radius:9px}.tg.box i{border-radius:6px}.tg.box.on i{right:36px}
+.big.huge{font-size:52px}
+.vessel{position:relative;width:70px;border:3px solid #64748b;border-radius:8px 8px 14px 14px;overflow:hidden}
+.vessel i{position:absolute;left:0;right:0;bottom:0}
+.joy{position:relative;border-radius:50%;background:#0d1630;border:3px solid #2a3a66;touch-action:none}
+.joy i{position:absolute;left:50%;top:50%;width:36%;height:36%;margin:-18% 0 0 -18%;border-radius:50%;background:#22d3ee;box-shadow:0 0 16px #22d3ee}
+.arrows{position:relative;direction:ltr}
+.arrows button{position:absolute;width:32%;height:32%;font-size:30px;padding:0;touch-action:none}
+.arrows button:active{background:#22d3ee;color:#04121a}
+.arrows .u{left:34%;top:0}.arrows .d{left:34%;bottom:0}.arrows .l{left:0;top:34%}.arrows .r{right:0;top:34%}
+.swatches{display:flex;flex-wrap:wrap;justify-content:center}
+.swatches button{width:44px;height:44px;margin:4px;border-radius:50%;padding:0}

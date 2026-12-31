@@ -6,7 +6,7 @@ function _slicedToArray(e, i) { return _iterableToArrayLimit(e, i) || _unsupport
 function _nonIterableRest() { throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); }
 function _iterableToArrayLimit(r, l) { var t = null == r ? null : "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (Array.isArray(r) && (null == t || t === ("undefined" != typeof Symbol && [][Symbol.iterator]) || t === []["@@iterator"])) return r; if (null != t) { var e, n, i, a, o = [], u = !0, f = !1; try { if (i = (t = t.call(r)).next, 0 === l) { if (Object(t) !== t) return; u = !1; } else for (; !(u = (e = i.call(t)).done) && (o.push(e.value), o.length !== l); u = !0); } catch (r) { f = !0, n = r; } finally { try { if (!u && null != (a = t.return) && (a = a.call(t), Object(a) !== a)) return; } finally { if (f) throw n; } } return o; } }
 function _callSpread(a, e, l) { return a.apply(e, l); }
-function _createForOfIteratorHelper(e, t) { var _n4 = "undefined" != typeof Symbol && e[Symbol.iterator] || e["@@iterator"]; if (!_n4) { if (Array.isArray(e) || (_n4 = _unsupportedIterableToArray(e)) || t && e && "number" == typeof e.length) { _n4 && (e = _n4); var o = 0, F = function F() {}; return { s: F, n: function n() { return o >= e.length ? { done: !0 } : { done: !1, value: e[o++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var a, i, u = !0; return { s: function s() { _n4 = _n4.call(e); }, n: function n() { u = !0; var r = _n4.next(); return r.done ? { done: !0 } : { value: r.value, done: u = !1 }; }, e: function e(r) { a = !0, i = r; }, f: function f() { try { if (!u) { var r = _n4.return; if (null != r && (r = r.call(_n4), Object(r) !== r)) throw TypeError("iterator result is not an object"); } } finally { if (a) throw i; } } }; }
+function _createForOfIteratorHelper(e, t) { var _n6 = "undefined" != typeof Symbol && e[Symbol.iterator] || e["@@iterator"]; if (!_n6) { if (Array.isArray(e) || (_n6 = _unsupportedIterableToArray(e)) || t && e && "number" == typeof e.length) { _n6 && (e = _n6); var o = 0, F = function F() {}; return { s: F, n: function n() { return o >= e.length ? { done: !0 } : { done: !1, value: e[o++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var a, i, u = !0; return { s: function s() { _n6 = _n6.call(e); }, n: function n() { u = !0; var r = _n6.next(); return r.done ? { done: !0 } : { value: r.value, done: u = !1 }; }, e: function e(r) { a = !0, i = r; }, f: function f() { try { if (!u) { var r = _n6.return; if (null != r && (r = r.call(_n6), Object(r) !== r)) throw TypeError("iterator result is not an object"); } } finally { if (a) throw i; } } }; }
 function ownKeys(e, r) { var t = Object.keys(e); if (Object.getOwnPropertySymbols) { var o = Object.getOwnPropertySymbols(e); r && (o = o.filter(function (r) { return Object.getOwnPropertyDescriptor(e, r).enumerable; })), t.push.apply(t, o); } return t; }
 function _objectSpread(r) { for (var t = 1; t < arguments.length; t++) { var o = null != arguments[t] ? arguments[t] : {}; t % 2 ? ownKeys(Object(o), !0).forEach(function (t) { _defineProperty(r, t, o[t]); }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(r, Object.getOwnPropertyDescriptors(o)) : ownKeys(Object(o)).forEach(function (e) { Object.defineProperty(r, e, Object.getOwnPropertyDescriptor(o, e)); }); } return r; }
 function _defineProperty(r, t, o) { return (t = _toPropertyKey(t)) in r ? Object.defineProperty(r, t, { value: o, enumerable: !0, configurable: !0, writable: !0 }) : r[t] = o, r; }
@@ -142,12 +142,41 @@ var boardPwmFor = function boardPwmFor(b) {
 var boardInFor = function boardInFor(b) {
   return boardSpecFor(b).in;
 };
-var boardChFor = function boardChFor(b, type, ch) {
+/* channels that a widget type can use on a board */
+function chList(b, type) {
   var s = boardSpecFor(b);
-  if (type === 'switch' || type === 'push' || type === 'schedule') return s.out.includes(ch) ? ch : s.out[0];
-  if (type === 'slider' || type === 'fan') return s.pwm.includes(ch) ? ch : s.pwm[0];
-  if (type === 'gauge' || type === 'bar' || type === 'value' || type === 'led' || type === 'alarm' || type === 'data' || type === 'chart') return s.in.includes(ch) ? ch : s.in[0];
-  return ch;
+  if (type === 'switch' || type === 'push' || type === 'schedule') return s.out;
+  if (type === 'slider' || type === 'fan') return s.pwm;
+  if (type === 'servo') return s.out.map(function (c) {
+    return 'S' + c.slice(1);
+  });
+  if (type === 'knob') return ['HSET'].concat(_toConsumableArray(s.pwm));
+  if (type === 'joystick') return ['JOY'];
+  if (type === 'dpad') return ['DIR'];
+  if (type === 'rgb') return ['RGB'];
+  if (['gauge', 'bar', 'tank', 'value', 'led', 'alarm', 'data', 'chart'].includes(type)) return s.in;
+  return null;
+}
+var boardChFor = function boardChFor(b, type, ch) {
+  var l = chList(b, type);
+  return !l || l.includes(ch) ? ch : l[0];
+};
+var ICONS = ['', '💡', '🌀', '🔥', '❄️', '💧', '🚪', '🔒', '🔔', '⚡', '🏠', '🛏️', '🌱', '📺', '🚗', '🌡️', '☀️', '🌙'];
+var STYLES = {
+  switch: [['مفتاح منزلق', ''], ['زر دائري', 'round'], ['مربع اختيار', 'box']],
+  push: [['مستطيل', ''], ['دائري', 'round']],
+  gauge: [['قوس', ''], ['مؤشر بإبرة', 'needle'], ['رقم فقط', 'number']]
+};
+var DEFAULT_LEVELS = 'إيقاف,0\nمنخفض,33\nمتوسط,66\nعالٍ,100',
+  DEFAULT_ROWS = 'الرطوبة,HUM,%\nالحرارة,TEMP,°C';
+var parts = function parts(text, fallback) {
+  return String(text || fallback).split('\n').map(function (l) {
+    return l.split(',').map(function (x) {
+      return x.trim();
+    });
+  }).filter(function (p) {
+    return p[0];
+  }).slice(0, 6);
 };
 var saveDevices = function saveDevices() {
   return store.set('devices', devices);
@@ -158,19 +187,36 @@ var TYPES = {
   switch: ['مفتاح', 360, 75, 'D23', boardOutFor('esp32'), '#22d3ee'],
   push: ['زر ضغط', 180, 100, 'D22', boardOutFor('esp32'), '#22d3ee'],
   slider: ['منزلق PWM', 300, 100, 'P21', boardPwmFor('esp32'), '#22d3ee'],
-  fan: ['مستويات المروحة', 180, 260, 'P5', boardPwmFor('esp32'), '#a855f7'],
+  fan: ['مستويات (مروحة...)', 180, 260, 'P5', boardPwmFor('esp32'), '#a855f7'],
   gauge: ['عداد دائري', 210, 260, 'TEMP', boardInFor('esp32'), '#fbbf24'],
-  knob: ['ضبط الرطوبة', 210, 260, 'HSET', ['HSET'], '#a855f7'],
+  knob: ['مقبض ضبط', 210, 260, 'HSET', function () {
+    return chList('esp32', 'knob');
+  }, '#a855f7'],
   bar: ['مقياس عمودي', 170, 260, 'HUM', boardInFor('esp32'), '#fb923c'],
   value: ['بطاقة قيمة', 285, 110, 'TEMP', boardInFor('esp32'), '#3b82f6'],
   led: ['لمبة مؤشر', 150, 110, 'A34', boardInFor('esp32'), '#4ade80'],
   alarm: ['إنذار', 285, 110, 'TEMP', boardInFor('esp32'), '#ff4d5e'],
   data: ['سجل البيانات', 285, 110, 'TEMP', boardInFor('esp32'), '#fb923c'],
   chart: ['رسم بياني', 690, 310, 'TEMP', boardInFor('esp32'), '#3b82f6'],
-  list: ['مراقبة الحديقة', 480, 160, '', null, '#4ade80'],
+  list: ['قائمة قراءات', 480, 160, '', null, '#4ade80'],
   schedule: ['جدولة', 240, 140, 'D26', boardOutFor('esp32'), '#a855f7'],
   label: ['عنوان', 300, 50, '', null, '#e8eefc'],
-  camera: ['كاميرا (بث مباشر)', 400, 320, '', null, '#ff4d5e']
+  camera: ['كاميرا (بث مباشر)', 400, 320, '', null, '#ff4d5e'],
+  joystick: ['عصا تحكم', 300, 320, 'JOY', function () {
+    return ['JOY'];
+  }, '#22d3ee'],
+  dpad: ['أزرار الاتجاه', 300, 320, 'DIR', function () {
+    return ['DIR'];
+  }, '#22d3ee'],
+  rgb: ['ألوان RGB', 300, 240, 'RGB', function () {
+    return ['RGB'];
+  }, '#a855f7'],
+  servo: ['محرك سيرفو', 210, 260, 'S13', function () {
+    return chList('esp32', 'servo');
+  }, '#4ade80'],
+  tank: ['خزان مستوى', 170, 260, 'A34', function () {
+    return chList('esp32', 'tank');
+  }, '#3b82f6']
 };
 var nextId = 1;
 var mk = function mk(type, x, y) {
@@ -191,7 +237,7 @@ var mk = function mk(type, x, y) {
     color: t[5],
     name: t[0],
     min: 0,
-    max: type === 'slider' ? boardSpecFor(b).pwmMax : 100,
+    max: type === 'slider' ? boardSpecFor(b).pwmMax : type === 'servo' ? 180 : 100,
     unit: '',
     limit: 25,
     on: '18:00',
@@ -290,9 +336,9 @@ function cleanItems(list) {
         if (typeof x[k] === 'number' && isFinite(x[k])) i[k] = x[k];
       }
       if (typeof x.devId === 'string' && x.devId) i.devId = x.devId.slice(0, 16);
-      for (var _i2 = 0, _arr2 = ['ch', 'name', 'unit', 'on', 'off', 'url']; _i2 < _arr2.length; _i2++) {
+      for (var _i2 = 0, _arr2 = ['ch', 'name', 'unit', 'on', 'off', 'url', 'icon', 'style', 'opts']; _i2 < _arr2.length; _i2++) {
         var _k = _arr2[_i2];
-        if (typeof x[_k] === 'string') i[_k] = x[_k].slice(0, _k === 'url' ? 200 : 60);
+        if (typeof x[_k] === 'string') i[_k] = x[_k].slice(0, _k === 'url' ? 200 : _k === 'opts' ? 300 : 60);
       }
       if (/^#[0-9a-fA-F]{6}$/.test(x.color)) i.color = x.color;
       if (i.url) i.url = moved(i.url);
@@ -634,8 +680,10 @@ function output(ch, v, devId) {
   var did = devId || activeDevId;
   devLastSeen[did] = Date.now();
   var k = keyOf(did, ch);
-  outputs[k] = v;
-  store.set('outputs', outputs);
+  if (!/^(JX|JY|DIR)$/.test(ch)) {
+    outputs[k] = v;
+    store.set('outputs', outputs);
+  }
   sendTo(did, ch + '=' + v);
   refresh();
 }
@@ -892,35 +940,55 @@ function arc(i, setter) {
   var bar = s.querySelector('.v'),
     txt = s.querySelectorAll('text');
   txt[1].textContent = i.unit;
+  var needle = null;
+  if (i.style === 'needle' && !setter) {
+    needle = document.createElementNS(NS, 'line');
+    for (var _i6 = 0, _arr3 = [['x1', 100], ['y1', 100], ['x2', 100], ['y2', 38], ['stroke', '#fff'], ['stroke-width', 4], ['stroke-linecap', 'round']]; _i6 < _arr3.length; _i6++) {
+      var _arr3$_i = _slicedToArray(_arr3[_i6], 2),
+        a = _arr3$_i[0],
+        v = _arr3$_i[1];
+      needle.setAttribute(a, v);
+    }
+    s.appendChild(needle);
+    txt[0].setAttribute('y', '152');
+    txt[0].setAttribute('font-size', '28');
+    txt[1].setAttribute('y', '172');
+  }
   var draw = function draw(v) {
     var f = v === null ? 0 : Math.max(0, Math.min(1, (v - i.min) / (i.max - i.min || 1)));
     bar.style.strokeDasharray = "".concat(f * 377, " 800");
     bar.style.opacity = f ? 1 : 0;
     txt[0].textContent = fmt(v);
+    if (needle) needle.setAttribute('transform', "rotate(".concat(f * 270 - 135, " 100 100)"));
   };
   if (setter) {
-    var v = null;
+    var _v = null;
     var at = function at(e) {
       var r = s.getBoundingClientRect();
       var a = Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI;
       a = (a - 135 + 360) % 360;
       if (a > 270) a = a > 315 ? 0 : 270;
-      v = Math.round(+i.min + a / 270 * (i.max - i.min));
-      draw(v);
+      _v = Math.round(+i.min + a / 270 * (i.max - i.min));
+      draw(_v);
     };
     s.style.touchAction = 'none';
     gesture(s, function (e) {
       if (editing) return false;
       at(e);
     }, at, function () {
-      if (v !== null) {
-        output(i.ch, v, i.devId || activeDevId);
-        v = null;
+      if (_v !== null) {
+        // a PWM knob shows the user's range and sends the board's range
+        var did = i.devId || activeDevId,
+          pwm = /^P\d/.test(i.ch);
+        output(i.ch, pwm ? Math.round((_v - i.min) / (i.max - i.min || 1) * boardSpecFor(getDev(did).board).pwmMax) : _v, did);
+        _v = null;
       }
     });
   }
   updaters.push(function () {
-    return draw(valFor(i.devId || activeDevId, i.ch));
+    var did = i.devId || activeDevId,
+      x = valFor(did, i.ch);
+    draw(x !== null && setter && /^P\d/.test(i.ch) ? Math.round(+i.min + x / boardSpecFor(getDev(did).board).pwmMax * (i.max - i.min)) : x);
   });
   return box;
 }
@@ -1012,7 +1080,7 @@ function body(i) {
     case 'switch':
       {
         var t = h('button', {
-          className: 'tg'
+          className: 'tg' + (i.style ? ' ' + i.style : '')
         }, h('i'), h('span'));
         t.onclick = function () {
           return output(i.ch, on() ? 0 : 1, did);
@@ -1027,10 +1095,15 @@ function body(i) {
     case 'push':
       {
         var _t = h('button', {
-          className: 'push',
-          textContent: 'اضغط'
-        });
-        _t.style.height = Math.max(36, i.h - 55) + 'px';
+            className: 'push',
+            textContent: 'اضغط'
+          }),
+          ph = Math.max(36, i.h - 55);
+        _t.style.height = ph + 'px';
+        if (i.style === 'round') {
+          _t.style.width = ph + 'px';
+          _t.style.borderRadius = '50%';
+        }
         gesture(_t, function () {
           output(i.ch, 1, did);
         }, function () {}, function () {
@@ -1065,60 +1138,225 @@ function body(i) {
       {
         var dObj = getDev(did) || activeDev(),
           pwmMax = boardSpecFor(dObj.board).pwmMax;
-        [['إيقاف', 0], ['منخفض', 33], ['متوسط', 66], ['عالٍ', 100]].forEach(function (_ref) {
-          var _ref2 = _slicedToArray(_ref, 2),
-            n = _ref2[0],
-            p = _ref2[1];
-          var v = Math.round(p / 100 * pwmMax),
-            t = h('button', {
-              className: 'lv'
-            }, h('span', {
-              textContent: n
-            }), h('span', {
-              textContent: p
-            }));
-          t.onclick = function () {
-            return output(i.ch, v, did);
+        var _iterator4 = _createForOfIteratorHelper(parts(i.opts, DEFAULT_LEVELS)),
+          _step4;
+        try {
+          var _loop2 = function _loop2() {
+            var _step4$value = _slicedToArray(_step4.value, 2),
+              n = _step4$value[0],
+              p = _step4$value[1];
+            var v = Math.round(Math.max(0, Math.min(100, +p || 0)) / 100 * pwmMax),
+              t = h('button', {
+                className: 'lv'
+              }, h('span', {
+                textContent: n
+              }), h('span', {
+                textContent: +p || 0
+              }));
+            t.onclick = function () {
+              return output(i.ch, v, did);
+            };
+            updaters.push(function () {
+              return t.classList.toggle('on', vOf(i.ch) === v);
+            });
+            b.append(t);
           };
-          updaters.push(function () {
-            return t.classList.toggle('on', vOf(i.ch) === v);
-          });
-          b.append(t);
-        });
+          for (_iterator4.s(); !(_step4 = _iterator4.n()).done;) {
+            _loop2();
+          }
+        } catch (err) {
+          _iterator4.e(err);
+        } finally {
+          _iterator4.f();
+        }
         break;
       }
     case 'gauge':
+      if (i.style === 'number') {
+        var _n = h('div', {
+          className: 'big huge'
+        });
+        updaters.push(function () {
+          return _n.textContent = fmt(vOf(i.ch)) + ' ' + i.unit;
+        });
+        b.append(_n);
+        break;
+      }
       return arc(i, false);
+    case 'servo':
+      return arc(i, true);
+    case 'tank':
+      {
+        var th = Math.max(40, i.h - 100),
+          tank = h('div', {
+            className: 'vessel'
+          }),
+          water = h('i'),
+          _n2 = h('div', {
+            className: 'big'
+          });
+        tank.style.height = th + 'px';
+        water.style.background = i.color;
+        tank.append(water);
+        updaters.push(function () {
+          var v = vOf(i.ch),
+            f = v === null ? 0 : Math.max(0, Math.min(1, (v - i.min) / (i.max - i.min || 1)));
+          water.style.height = f * (th - 6) + 'px';
+          _n2.textContent = v === null ? '—' : Math.round(f * 100) + '%';
+        });
+        b.append(tank, _n2);
+        break;
+      }
+    case 'joystick':
+      {
+        var size = Math.max(80, Math.min(i.w - 30, i.h - 60)),
+          pad = h('div', {
+            className: 'joy'
+          }),
+          stick = h('i');
+        pad.style.width = pad.style.height = size + 'px';
+        pad.append(stick);
+        var last = 0,
+          sent = '',
+          later = 0;
+        var _move = function move(x, y, force) {
+          stick.style.left = 50 + x * 32 + '%';
+          stick.style.top = 50 + y * 32 + '%';
+          clearTimeout(later);
+          var msg = Math.round(x * 100) + ',' + Math.round(-y * 100),
+            now = Date.now();
+          if (msg === sent) return;
+          // at most ten messages a second, but the final position is always delivered
+          if (!force && now - last < 100) {
+            later = setTimeout(function () {
+              return _move(x, y, true);
+            }, 100 - (now - last));
+            return;
+          }
+          sent = msg;
+          last = now;
+          output('JX', Math.round(x * 100), did);
+          output('JY', Math.round(-y * 100), did);
+        };
+        var at = function at(e) {
+          var r = pad.getBoundingClientRect();
+          var x = (e.clientX - r.left) / r.width * 2 - 1,
+            y = (e.clientY - r.top) / r.height * 2 - 1;
+          var d = Math.sqrt(x * x + y * y);
+          if (d > 1) {
+            x /= d;
+            y /= d;
+          }
+          _move(x, y);
+        };
+        gesture(pad, function (e) {
+          if (editing) return false;
+          at(e);
+        }, at, function () {
+          return _move(0, 0, true);
+        });
+        b.append(pad);
+        break;
+      }
+    case 'dpad':
+      {
+        var _size = Math.max(90, Math.min(i.w - 30, i.h - 60)),
+          _pad = h('div', {
+            className: 'arrows'
+          });
+        _pad.style.width = _pad.style.height = _size + 'px';
+        var _loop3 = function _loop3() {
+          var _arr4$_i = _slicedToArray(_arr4[_i7], 3),
+            label = _arr4$_i[0],
+            code = _arr4$_i[1],
+            cls = _arr4$_i[2];
+          var t = h('button', {
+            className: cls,
+            textContent: label
+          });
+          gesture(t, function () {
+            if (editing) return false;
+            output('DIR', code, did);
+          }, function () {}, function () {
+            return output('DIR', 0, did);
+          });
+          _pad.append(t);
+        };
+        for (var _i7 = 0, _arr4 = [['▲', 1, 'u'], ['◀', 3, 'l'], ['▶', 4, 'r'], ['▼', 2, 'd']]; _i7 < _arr4.length; _i7++) {
+          _loop3();
+        }
+        b.append(_pad);
+        break;
+      }
+    case 'rgb':
+      {
+        var box = h('div', {
+            className: 'swatches'
+          }),
+          level = h('input', {
+            type: 'range',
+            min: 5,
+            max: 100,
+            value: store.get('rgbl_' + i.id, 100)
+          });
+        var push = function push() {
+          var c = store.get('rgb_' + i.id, 0),
+            f = level.value / 100;
+          output('RGB', (Math.round((c >> 16 & 255) * f) << 16) + (Math.round((c >> 8 & 255) * f) << 8) + Math.round((c & 255) * f), did);
+        };
+        var _loop4 = function _loop4() {
+          var c = _arr5[_i8];
+          var t = h('button', {
+            textContent: c ? '' : '✕',
+            ariaLabel: c ? 'لون' : 'إطفاء'
+          });
+          t.style.background = '#' + ('00000' + c.toString(16)).slice(-6);
+          t.onclick = function () {
+            store.set('rgb_' + i.id, c);
+            push();
+          };
+          box.append(t);
+        };
+        for (var _i8 = 0, _arr5 = [0xff0000, 0xff8000, 0xffff00, 0x00ff00, 0x00ffff, 0x0000ff, 0x8000ff, 0xff00ff, 0xffffff, 0]; _i8 < _arr5.length; _i8++) {
+          _loop4();
+        }
+        level.onchange = function () {
+          store.set('rgbl_' + i.id, +level.value);
+          push();
+        };
+        b.append(box, level);
+        break;
+      }
     case 'knob':
       return arc(i, true);
     case 'bar':
       {
-        var _n = h('div', {
+        var _n3 = h('div', {
             className: 'big'
           }),
           _t2 = h('div'),
           f = h('div');
-        var th = Math.max(20, i.h - 100);
-        _t2.style.cssText = "position:relative;width:16px;height:".concat(th, "px;border-radius:9px;background:rgba(255,255,255,.12)");
+        var _th = Math.max(20, i.h - 100);
+        _t2.style.cssText = "position:relative;width:16px;height:".concat(_th, "px;border-radius:9px;background:rgba(255,255,255,.12)");
         f.style.cssText = "position:absolute;bottom:0;left:0;width:100%;border-radius:9px;background:".concat(i.color, ";box-shadow:0 0 12px ").concat(i.color);
         _t2.append(f);
         updaters.push(function () {
           var v = vOf(i.ch);
-          f.style.height = Math.max(0, Math.min(1, (v - i.min) / (i.max - i.min || 1))) * th + 'px';
-          _n.textContent = fmt(v) + i.unit;
+          f.style.height = Math.max(0, Math.min(1, (v - i.min) / (i.max - i.min || 1))) * _th + 'px';
+          _n3.textContent = fmt(v) + i.unit;
         });
-        b.append(_t2, _n);
+        b.append(_t2, _n3);
         break;
       }
     case 'value':
       {
-        var _n2 = h('div', {
+        var _n4 = h('div', {
           className: 'big'
         });
         updaters.push(function () {
-          return _n2.textContent = fmt(vOf(i.ch)) + ' ' + i.unit;
+          return _n4.textContent = fmt(vOf(i.ch)) + ' ' + i.unit;
         });
-        b.append(_n2);
+        b.append(_n4);
         break;
       }
     case 'led':
@@ -1134,7 +1372,7 @@ function body(i) {
       }
     case 'alarm':
       {
-        var _n3 = h('div', {
+        var _n5 = h('div', {
           className: 'big',
           textContent: "> ".concat(i.limit, " ").concat(i.unit)
         });
@@ -1144,7 +1382,7 @@ function body(i) {
           if (r && !b.dataset.r) if (navigator.vibrate) navigator.vibrate(400);
           b.dataset.r = r ? '1' : '';
         });
-        b.append(_n3);
+        b.append(_n5);
         break;
       }
     case 'data':
@@ -1165,10 +1403,10 @@ function body(i) {
           bar = h('div', {
             className: 'rg'
           });
-        [['5m', 3e5], ['15m', 9e5], ['1h', 36e5], ['6h', 216e5], ['24h', 864e5]].forEach(function (_ref3) {
-          var _ref4 = _slicedToArray(_ref3, 2),
-            n = _ref4[0],
-            r = _ref4[1];
+        [['5m', 3e5], ['15m', 9e5], ['1h', 36e5], ['6h', 216e5], ['24h', 864e5]].forEach(function (_ref) {
+          var _ref2 = _slicedToArray(_ref, 2),
+            n = _ref2[0],
+            r = _ref2[1];
           var t = h('button', {
             textContent: n,
             className: r === range ? 'on' : ''
@@ -1190,36 +1428,33 @@ function body(i) {
         break;
       }
     case 'list':
-      {
-        var rows = Array.isArray(i.rows) && i.rows.length ? i.rows : [['الرطوبة', 'HUM', '%'], ['الحرارة', 'TEMP', '°C']];
-        var _iterator4 = _createForOfIteratorHelper(rows),
-          _step4;
-        try {
-          var _loop2 = function _loop2() {
-            var _step4$value = _slicedToArray(_step4.value, 3),
-              n = _step4$value[0],
-              c = _step4$value[1],
-              u = _step4$value[2];
-            var v = h('b');
-            updaters.push(function () {
-              return v.textContent = fmt(vOf(c)) + ' ' + u;
-            });
-            b.append(h('div', {
-              className: 'row'
-            }, h('span', {
-              textContent: n
-            }), v));
-          };
-          for (_iterator4.s(); !(_step4 = _iterator4.n()).done;) {
-            _loop2();
-          }
-        } catch (err) {
-          _iterator4.e(err);
-        } finally {
-          _iterator4.f();
+      var _iterator5 = _createForOfIteratorHelper(parts(i.opts, DEFAULT_ROWS)),
+        _step5;
+      try {
+        var _loop5 = function _loop5() {
+          var _step5$value = _slicedToArray(_step5.value, 3),
+            n = _step5$value[0],
+            c = _step5$value[1],
+            u = _step5$value[2];
+          var v = h('b');
+          updaters.push(function () {
+            return v.textContent = fmt(vOf(c)) + ' ' + (u || '');
+          });
+          b.append(h('div', {
+            className: 'row'
+          }, h('span', {
+            textContent: n
+          }), v));
+        };
+        for (_iterator5.s(); !(_step5 = _iterator5.n()).done;) {
+          _loop5();
         }
-        break;
+      } catch (err) {
+        _iterator5.e(err);
+      } finally {
+        _iterator5.f();
       }
+      break;
     case 'schedule':
       {
         var _t4 = h('button');
@@ -1282,11 +1517,11 @@ function renderTabs() {
   var tb = $('tabs');
   tb.replaceChildren();
   tb.hidden = !DESIGNER && pages.length < 2;
-  var _iterator5 = _createForOfIteratorHelper(pages),
-    _step5;
+  var _iterator6 = _createForOfIteratorHelper(pages),
+    _step6;
   try {
-    var _loop3 = function _loop3() {
-      var p = _step5.value;
+    var _loop6 = function _loop6() {
+      var p = _step6.value;
       var b = h('button', {
         className: 'tab' + (p.id === activePageId ? ' on' : ''),
         textContent: p.name
@@ -1315,13 +1550,13 @@ function renderTabs() {
       }
       tb.append(b);
     };
-    for (_iterator5.s(); !(_step5 = _iterator5.n()).done;) {
-      _loop3();
+    for (_iterator6.s(); !(_step6 = _iterator6.n()).done;) {
+      _loop6();
     }
   } catch (err) {
-    _iterator5.e(err);
+    _iterator6.e(err);
   } finally {
-    _iterator5.f();
+    _iterator6.f();
   }
   if (DESIGNER && pages.length < 12) {
     var add = h('button', {
@@ -1442,7 +1677,7 @@ function render() {
     var dObj = getDev(i.devId || activeDevId),
       title = h('div', {
         className: 't',
-        textContent: i.name
+        textContent: (i.icon ? i.icon + ' ' : '') + i.name
       });
     var tags = DESIGNER && devices.length > 1 && !['panel', 'label'].includes(i.type) ? [h('span', {
       className: 'devtag',
@@ -1492,16 +1727,16 @@ function paintGrid() {
 /* the closest line of another widget to one of our points, within 8 units */
 function nearest(points, lines) {
   var best = null;
-  var _iterator6 = _createForOfIteratorHelper(points),
-    _step6;
+  var _iterator7 = _createForOfIteratorHelper(points),
+    _step7;
   try {
-    for (_iterator6.s(); !(_step6 = _iterator6.n()).done;) {
-      var p = _step6.value;
-      var _iterator7 = _createForOfIteratorHelper(lines),
-        _step7;
+    for (_iterator7.s(); !(_step7 = _iterator7.n()).done;) {
+      var p = _step7.value;
+      var _iterator8 = _createForOfIteratorHelper(lines),
+        _step8;
       try {
-        for (_iterator7.s(); !(_step7 = _iterator7.n()).done;) {
-          var l = _step7.value;
+        for (_iterator8.s(); !(_step8 = _iterator8.n()).done;) {
+          var l = _step8.value;
           var d = l - p;
           if (Math.abs(d) <= 8 && (!best || Math.abs(d) < Math.abs(best.d))) best = {
             d: d,
@@ -1509,15 +1744,15 @@ function nearest(points, lines) {
           };
         }
       } catch (err) {
-        _iterator7.e(err);
+        _iterator8.e(err);
       } finally {
-        _iterator7.f();
+        _iterator8.f();
       }
     }
   } catch (err) {
-    _iterator6.e(err);
+    _iterator7.e(err);
   } finally {
-    _iterator6.f();
+    _iterator7.f();
   }
   return best;
 }
@@ -1719,7 +1954,7 @@ function props(i) {
   var fillCh = function fillCh() {
     if (!t[4]) return;
     var dObj = getDev(devSel.value) || activeDev();
-    var opts = i.type === 'switch' || i.type === 'push' || i.type === 'schedule' ? boardOutFor(dObj.board) : i.type === 'slider' || i.type === 'fan' ? boardPwmFor(dObj.board) : i.type === 'knob' ? ['HSET'] : boardInFor(dObj.board);
+    var opts = chList(dObj.board, i.type) || [];
     var list = _toConsumableArray(opts);
     _callSpread(chSel.replaceChildren, chSel, _toConsumableArray(list.map(function (c) {
       return h('option', {
@@ -1741,8 +1976,31 @@ function props(i) {
     f.ch = chSel;
     rows.push(field('القناة', f.ch));
   }
-  if (['gauge', 'knob', 'bar', 'slider', 'chart'].includes(i.type)) rows.push(input('min', 'أدنى قيمة', 'number'), input('max', 'أعلى قيمة', 'number'));
+  if (['gauge', 'knob', 'bar', 'slider', 'chart', 'servo', 'tank'].includes(i.type)) rows.push(input('min', 'أدنى قيمة', 'number'), input('max', 'أعلى قيمة', 'number'));
   if (['gauge', 'knob', 'bar', 'value', 'alarm'].includes(i.type)) rows.push(input('unit', 'الوحدة'));
+  var choose = function choose(k, label, options) {
+    f[k] = _callSpread(h, void 0, ['select', {}].concat(_toConsumableArray(options.map(function (o) {
+      return h('option', {
+        textContent: o[0],
+        value: o[1]
+      });
+    }))));
+    f[k].value = i[k] || '';
+    rows.push(field(label, f[k]));
+  };
+  choose('icon', 'الأيقونة', ICONS.map(function (c) {
+    return [c || 'بدون', c];
+  }));
+  if (STYLES[i.type]) choose('style', 'الشكل', STYLES[i.type]);
+  if (i.type === 'fan' || i.type === 'list') {
+    f.opts = h('textarea', {
+      rows: 5,
+      value: i.opts || (i.type === 'fan' ? DEFAULT_LEVELS : DEFAULT_ROWS)
+    });
+    rows.push(h('div', {
+      textContent: i.type === 'fan' ? 'المستويات، سطر لكل منها: الاسم,النسبة' : 'القراءات، سطر لكل منها: الاسم,القناة,الوحدة'
+    }), f.opts);
+  }
   if (i.type === 'camera') rows.push(input('url', 'عنوان البث'));
   if (i.type === 'alarm') rows.push(input('limit', 'حد الإنذار', 'number'));
   if (i.type === 'schedule') {
@@ -2108,16 +2366,16 @@ function openDevicesDlg() {
           sockets[removed.id].close();
           delete sockets[removed.id];
         }
-        for (var _i6 = 0, _Object$keys4 = Object.keys(outputs); _i6 < _Object$keys4.length; _i6++) {
-          var k = _Object$keys4[_i6];
+        for (var _i9 = 0, _Object$keys4 = Object.keys(outputs); _i9 < _Object$keys4.length; _i9++) {
+          var k = _Object$keys4[_i9];
           if (k.startsWith(removed.id + '::')) delete outputs[k];
         }
-        for (var _i7 = 0, _Object$keys5 = Object.keys(hist); _i7 < _Object$keys5.length; _i7++) {
-          var _k3 = _Object$keys5[_i7];
+        for (var _i0 = 0, _Object$keys5 = Object.keys(hist); _i0 < _Object$keys5.length; _i0++) {
+          var _k3 = _Object$keys5[_i0];
           if (_k3.startsWith(removed.id + '::')) delete hist[_k3];
         }
-        for (var _i8 = 0, _Object$keys6 = Object.keys(values); _i8 < _Object$keys6.length; _i8++) {
-          var _k4 = _Object$keys6[_i8];
+        for (var _i1 = 0, _Object$keys6 = Object.keys(values); _i1 < _Object$keys6.length; _i1++) {
+          var _k4 = _Object$keys6[_i1];
           if (_k4.startsWith(removed.id + '::')) delete values[_k4];
         }
         store.set('outputs', outputs);
