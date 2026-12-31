@@ -85,3 +85,12 @@ table{width:100%;border-collapse:collapse;text-align:center}td,th{border-bottom:
 .legend>span{display:flex;align-items:center;margin:0 9px}
 .legend i{width:12px;height:12px;border-radius:3px;margin-left:5px}
 .legend b{margin-right:5px}
+.camsettings{width:100%;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.camsettings .camname{text-align:center;color:#8b98bd;margin-bottom:4px}
+.camsettings select{max-width:60%}
+.camsettings input[type=range]{width:100%}
+.camsettings label{display:flex;flex-direction:row;align-items:center;justify-content:space-between;margin:0 0 8px}
+.camsettings label span{-webkit-flex:none;flex:none;margin-left:10px}
+.camsettings label input[type=range]{-webkit-flex:1;flex:1;width:auto;min-width:0}
+.camsettings label input[type=checkbox]{width:22px;height:22px;margin:0}
+.camsettings select{-webkit-flex:none;flex:none;width:190px;margin:0;padding:4px}

@@ -237,7 +237,8 @@ var TYPES = {
     return chList('esp32', 'msg');
   }, '#4ade80'],
   timer: ['مؤقت عد تنازلي', 240, 230, 'D23', boardOutFor('esp32'), '#fbbf24'],
-  multi: ['رسم بياني متعدد', 690, 330, '', null, '#3b82f6']
+  multi: ['رسم بياني متعدد', 690, 330, '', null, '#3b82f6'],
+  camset: ['إعدادات الكاميرا', 340, 520, '', null, '#ff4d5e']
 };
 var nextId = 1;
 var mk = function mk(type, x, y) {
@@ -359,7 +360,7 @@ function cleanItems(list) {
         if (typeof x[k] === 'number' && isFinite(x[k])) i[k] = x[k];
       }
       if (typeof x.devId === 'string' && x.devId) i.devId = x.devId.slice(0, 16);
-      for (var _i2 = 0, _arr2 = ['ch', 'name', 'unit', 'on', 'off', 'url', 'icon', 'style', 'opts']; _i2 < _arr2.length; _i2++) {
+      for (var _i2 = 0, _arr2 = ['ch', 'name', 'unit', 'on', 'off', 'url', 'icon', 'style', 'opts', 'cam']; _i2 < _arr2.length; _i2++) {
         var _k = _arr2[_i2];
         if (typeof x[_k] === 'string') i[_k] = x[_k].slice(0, _k === 'url' ? 200 : _k === 'opts' ? 300 : 60);
       }
@@ -909,6 +910,28 @@ function camApply(i, done) {
   _next(0);
 }
 function camDialog(i, refreshView) {
+  var reopen = function reopen() {
+    $('dlg').close();
+    camDialog(i, refreshView);
+  };
+  _callSpread(open_, void 0, [h('h3', {
+    textContent: 'إعدادات ' + i.name
+  })].concat(_toConsumableArray(camControls(i, refreshView, reopen))));
+}
+/* the camera a settings widget controls: the chosen one, else one on the same page */
+var camTarget = function camTarget(i) {
+  var cams = allItems().filter(function (c) {
+    return c.type === 'camera';
+  });
+  return cams.filter(function (c) {
+    return c.id === +i.cam;
+  })[0] || curPage().items.filter(function (c) {
+    return c.type === 'camera';
+  })[0] || cams[0];
+};
+var camViews = {};
+/* the settings of one camera, used by its dialog and by the settings widget */
+function camControls(i, refreshView, redraw) {
   var s = camSettings(i),
     note = h('div', {
       className: 'camwarn'
@@ -916,7 +939,7 @@ function camDialog(i, refreshView) {
   var change = function change(name, value) {
     s[name] = value;
     store.set('cam_' + i.id, s);
-    if (name === 'rotate') refreshView();else camSend(i, name, value, function (ok) {
+    if (name === 'rotate') refreshView();else if (!DESIGNER) camSend(i, name, value, function (ok) {
       return note.textContent = ok ? '' : 'لم تستجب الكاميرا. تأكد من اتصالها ومن رفع كودها الجديد';
     });
   };
@@ -959,15 +982,12 @@ function camDialog(i, refreshView) {
     textContent: 'الإعدادات الافتراضية'
   });
   reset.onclick = function () {
-    store.set('cam_' + i.id, CAM_DEFAULTS);
+    store.set('cam_' + i.id, Object.assign({}, CAM_DEFAULTS));
     refreshView();
-    camApply(i, function () {});
-    $('dlg').close();
-    camDialog(i, refreshView);
+    if (!DESIGNER) camApply(i, function () {});
+    redraw();
   };
-  open_(h('h3', {
-    textContent: 'إعدادات ' + i.name
-  }), pick('الدقة', 'framesize', [['QVGA 320×240', 'qvga'], ['VGA 640×480', 'vga'], ['SVGA 800×600', 'svga'], ['XGA 1024×768', 'xga']]), pick('جودة الصورة', 'quality', [['منخفضة (أسرع)', 'low'], ['متوسطة', 'med'], ['عالية', 'high']]), slide('الإضاءة (الفلاش)', 'led', 0, 255), pick('تدوير الصورة', 'rotate', [['0°', 0], ['90°', 90], ['180°', 180], ['270°', 270]]), check('عكس أفقي', 'hmirror'), check('عكس رأسي', 'vflip'), slide('السطوع', 'brightness', -2, 2), slide('التباين', 'contrast', -2, 2), slide('تشبع الألوان', 'saturation', -2, 2), note, reset);
+  return [pick('الدقة', 'framesize', [['QVGA 320×240', 'qvga'], ['VGA 640×480', 'vga'], ['SVGA 800×600', 'svga'], ['XGA 1024×768', 'xga']]), pick('جودة الصورة', 'quality', [['منخفضة (أسرع)', 'low'], ['متوسطة', 'med'], ['عالية', 'high']]), slide('الإضاءة (الفلاش)', 'led', 0, 255), pick('تدوير الصورة', 'rotate', [['0°', 0], ['90°', 90], ['180°', 180], ['270°', 270]]), check('عكس أفقي', 'hmirror'), check('عكس رأسي', 'vflip'), slide('السطوع', 'brightness', -2, 2), slide('التباين', 'contrast', -2, 2), slide('تشبع الألوان', 'saturation', -2, 2), note, reset];
 }
 /* MJPEG stream from an ESP32-CAM. The designer only shows a placeholder. */
 function camera(i, b) {
@@ -1008,6 +1028,7 @@ function camera(i, b) {
       transform: t
     });
   };
+  camViews[i.id] = rotate;
   var timer,
     run = 0;
   var stop = function stop() {
@@ -1747,6 +1768,27 @@ function body(i) {
         b.append(legend, cv, bar);
         break;
       }
+    case 'camset':
+      {
+        var cam = camTarget(i),
+          _box = h('div', {
+            className: 'camsettings'
+          });
+        _box.style.height = Math.max(60, i.h - 55) + 'px';
+        var _draw = function draw() {
+          return _callSpread(_box.replaceChildren, _box, _toConsumableArray(cam ? [h('div', {
+            className: 'camname',
+            textContent: cam.name
+          })].concat(_toConsumableArray(camControls(cam, function () {
+            if (camViews[cam.id]) camViews[cam.id]();
+          }, _draw))) : [h('div', {
+            textContent: 'أضف عنصر كاميرا أولاً'
+          })]));
+        };
+        _draw();
+        b.append(_box);
+        break;
+      }
     case 'led':
       {
         var l = h('div', {
@@ -2472,6 +2514,11 @@ function props(i) {
     }), f.opts);
   }
   if (i.type === 'camera') rows.push(input('url', 'عنوان البث'));
+  if (i.type === 'camset') choose('cam', 'الكاميرا', [['تلقائياً', '']].concat(allItems().filter(function (c) {
+    return c.type === 'camera';
+  }).map(function (c) {
+    return [c.name, String(c.id)];
+  })));
   if (i.type === 'multi') {
     f.opts = h('textarea', {
       rows: 3,

@@ -99,7 +99,8 @@ const TYPES={
  entry:['إدخال رقم أو نص',300,130,'T1',()=>chList('esp32','entry'),'#22d3ee'],
  msg:['رسائل اللوحة',360,260,'MSG1',()=>chList('esp32','msg'),'#4ade80'],
  timer:['مؤقت عد تنازلي',240,230,'D23',boardOutFor('esp32'),'#fbbf24'],
- multi:['رسم بياني متعدد',690,330,'',null,'#3b82f6']
+ multi:['رسم بياني متعدد',690,330,'',null,'#3b82f6'],
+ camset:['إعدادات الكاميرا',340,520,'',null,'#ff4d5e']
 };
 let nextId=1;
 const mk=(type,x,y,extra={})=>{const devId=extra.devId||activeDevId,b=(getDev(devId)||activeDev()).board,t=TYPES[type],ch=boardChFor(b,type,t[3]);return{id:Date.now()+nextId++,devId,type,x,y,w:t[1],h:t[2],ch,color:t[5],name:t[0],min:0,max:type==='slider'?boardSpecFor(b).pwmMax:type==='servo'?180:100,unit:'',limit:25,secs:60,sound:false,on:'18:00',off:'23:00',active:false,...(type==='camera'?{url:'http://192.168.43.50:81/stream'}:{}),...extra}};
@@ -131,7 +132,7 @@ function cleanItems(list){
   const i=mk(x.type,0,0);
   for(const k of ['id','x','y','w','h','min','max','limit','secs'])if(typeof x[k]==='number'&&isFinite(x[k]))i[k]=x[k];
   if(typeof x.devId==='string'&&x.devId)i.devId=x.devId.slice(0,16);
-  for(const k of ['ch','name','unit','on','off','url','icon','style','opts'])if(typeof x[k]==='string')i[k]=x[k].slice(0,k==='url'?200:k==='opts'?300:60);
+  for(const k of ['ch','name','unit','on','off','url','icon','style','opts','cam'])if(typeof x[k]==='string')i[k]=x[k].slice(0,k==='url'?200:k==='opts'?300:60);
   if(/^#[0-9a-fA-F]{6}$/.test(x.color))i.color=x.color;
   if(i.url)i.url=moved(i.url);
   i.active=x.active===true;i.sound=x.sound===true;i.locked=x.locked===true;out.push(i);
@@ -367,24 +368,31 @@ function camApply(i,done){
  next(0);
 }
 function camDialog(i,refreshView){
+ const reopen=()=>{$('dlg').close();camDialog(i,refreshView)};
+ open_(h('h3',{textContent:'إعدادات '+i.name}),...camControls(i,refreshView,reopen));
+}
+/* the camera a settings widget controls: the chosen one, else one on the same page */
+const camTarget=i=>{const cams=allItems().filter(c=>c.type==='camera');return cams.filter(c=>c.id===+i.cam)[0]||curPage().items.filter(c=>c.type==='camera')[0]||cams[0]};
+const camViews={};
+/* the settings of one camera, used by its dialog and by the settings widget */
+function camControls(i,refreshView,redraw){
  const s=camSettings(i),note=h('div',{className:'camwarn'});
  const change=(name,value)=>{
   s[name]=value;store.set('cam_'+i.id,s);
-  if(name==='rotate')refreshView();else camSend(i,name,value,ok=>note.textContent=ok?'':'لم تستجب الكاميرا. تأكد من اتصالها ومن رفع كودها الجديد');
+  if(name==='rotate')refreshView();else if(!DESIGNER)camSend(i,name,value,ok=>note.textContent=ok?'':'لم تستجب الكاميرا. تأكد من اتصالها ومن رفع كودها الجديد');
  };
  const pick=(label,name,options)=>{const el=h('select',{},...options.map(o=>h('option',{value:o[1],textContent:o[0]})));el.value=s[name];el.onchange=()=>change(name,isNaN(el.value)?el.value:+el.value);return field(label,el)};
  const slide=(label,name,min,max)=>{const el=h('input',{type:'range',min,max,value:s[name]});el.onchange=()=>change(name,+el.value);return field(label,el)};
  const check=(label,name)=>{const el=h('input',{type:'checkbox',checked:!!s[name]});el.onchange=()=>change(name,el.checked?1:0);return field(label,el)};
  const reset=h('button',{textContent:'الإعدادات الافتراضية'});
- reset.onclick=()=>{store.set('cam_'+i.id,CAM_DEFAULTS);refreshView();camApply(i,()=>{});$('dlg').close();camDialog(i,refreshView)};
- open_(h('h3',{textContent:'إعدادات '+i.name}),
-  pick('الدقة','framesize',[['QVGA 320×240','qvga'],['VGA 640×480','vga'],['SVGA 800×600','svga'],['XGA 1024×768','xga']]),
+ reset.onclick=()=>{store.set('cam_'+i.id,Object.assign({},CAM_DEFAULTS));refreshView();if(!DESIGNER)camApply(i,()=>{});redraw()};
+ return[pick('الدقة','framesize',[['QVGA 320×240','qvga'],['VGA 640×480','vga'],['SVGA 800×600','svga'],['XGA 1024×768','xga']]),
   pick('جودة الصورة','quality',[['منخفضة (أسرع)','low'],['متوسطة','med'],['عالية','high']]),
   slide('الإضاءة (الفلاش)','led',0,255),
   pick('تدوير الصورة','rotate',[['0°',0],['90°',90],['180°',180],['270°',270]]),
   check('عكس أفقي','hmirror'),check('عكس رأسي','vflip'),
   slide('السطوع','brightness',-2,2),slide('التباين','contrast',-2,2),slide('تشبع الألوان','saturation',-2,2),
-  note,reset);
+  note,reset];
 }
 /* MJPEG stream from an ESP32-CAM. The designer only shows a placeholder. */
 function camera(i,b){
@@ -396,6 +404,7 @@ function camera(i,b){
   const r=camSettings(i).rotate,side=r===90||r===270,w=side?vh:vw,ht=side?vw:vh,t=`rotate(${r}deg)`;
   Object.assign(img.style,{width:w+'px',height:ht+'px',left:(vw-w)/2+'px',top:(vh-ht)/2+'px',webkitTransform:t,transform:t});
  };
+ camViews[i.id]=rotate;
  let timer,run=0;
  const stop=()=>{run++;clearTimeout(timer);img.onload=img.onerror=null;img.removeAttribute('src');img.src='';img.style.display='none'};
  const start=()=>{
@@ -522,6 +531,9 @@ function body(i){
    const values_=series.map((p,n)=>{const v=h('b'),e=h('span',{},h('i'),h('span',{textContent:p[0]}),v);e.firstChild.style.background=colors[n];legend.append(e);return v});
    [['5m',3e5],['15m',9e5],['1h',36e5],['6h',216e5],['24h',864e5]].forEach(([name,r])=>{const t=h('button',{textContent:name,className:r===range?'on':''});t.onclick=()=>{range=r;[...bar.children].forEach(c=>c.classList.toggle('on',c===t));refresh()};bar.append(t)});
    cv.style.height=Math.max(60,i.h-120)+'px';updaters.push(()=>{values_.forEach((v,n)=>v.textContent=fmt(vOf(series[n][1])));drawMulti(cv,i,series,colors,range)});b.append(legend,cv,bar);break}
+  case 'camset':{const cam=camTarget(i),box=h('div',{className:'camsettings'});box.style.height=Math.max(60,i.h-55)+'px';
+   const draw=()=>box.replaceChildren(...(cam?[h('div',{className:'camname',textContent:cam.name}),...camControls(cam,()=>{if(camViews[cam.id])camViews[cam.id]()},draw)]:[h('div',{textContent:'أضف عنصر كاميرا أولاً'})]));
+   draw();b.append(box);break}
   case 'led':{const l=h('div',{className:'led'});updaters.push(()=>l.classList.toggle('on',on()));b.append(l);break}
   case 'alarm':{const n=h('div',{className:'big',textContent:`> ${i.limit} ${i.unit}`});updaters.push(()=>{const r=vOf(i.ch)!==null&&vOf(i.ch)>i.limit;if(b.parentElement)b.parentElement.classList.toggle('ringing',r);if(r&&!b.dataset.r)if(navigator.vibrate)navigator.vibrate(400);b.dataset.r=r?'1':''});n.onclick=()=>{muted[i.id]=true};b.append(n);break}
   case 'data':{const t=h('button',{textContent:'عرض السجل ‹'});t.onclick=()=>showData(i);b.append(t);break}
@@ -744,6 +756,7 @@ function props(i){
  if(STYLES[i.type])choose('style','الشكل',STYLES[i.type]);
  if(i.type==='fan'||i.type==='list'){f.opts=h('textarea',{rows:5,value:i.opts||(i.type==='fan'?DEFAULT_LEVELS:DEFAULT_ROWS)});rows.push(h('div',{textContent:i.type==='fan'?'المستويات، سطر لكل منها: الاسم,النسبة':'القراءات، سطر لكل منها: الاسم,القناة,الوحدة'}),f.opts)}
  if(i.type==='camera')rows.push(input('url','عنوان البث'));
+ if(i.type==='camset')choose('cam','الكاميرا',[['تلقائياً','']].concat(allItems().filter(c=>c.type==='camera').map(c=>[c.name,String(c.id)])));
  if(i.type==='multi'){f.opts=h('textarea',{rows:3,value:i.opts||DEFAULT_SERIES});rows.push(h('div',{textContent:'حتى ثلاث قنوات، سطر لكل منها: الاسم,القناة'}),f.opts)}
  if(i.type==='timer')rows.push(input('secs','المدة الافتراضية (ثانية)','number'));
  if(i.type==='alarm'){rows.push(input('limit','حد الإنذار','number'));f.sound=h('input',{type:'checkbox',checked:!!i.sound});rows.push(field('صوت (المس الإنذار لإسكاته)',f.sound))}
