@@ -1,7 +1,7 @@
 // ESP32-CAM (AI-Thinker): MJPEG stream at http://192.168.43.50:81/stream
-// Joins the phone's hotspot.
-#include <WiFi.h>
+// Joins the phone's hotspot. The camera start-up is the one of the CameraWebServer example.
 #include "esp_camera.h"
+#include <WiFi.h>
 #include "esp_http_server.h"
 
 const char *SSID = "SmartHome";
@@ -31,24 +31,49 @@ void flash(int level) {
 }
 
 bool startCamera() {
-  camera_config_t c = {};
-  c.ledc_channel = LEDC_CHANNEL_0;
-  c.ledc_timer = LEDC_TIMER_0;
-  c.pin_d0 = 5;   c.pin_d1 = 18;  c.pin_d2 = 19;  c.pin_d3 = 21;
-  c.pin_d4 = 36;  c.pin_d5 = 39;  c.pin_d6 = 34;  c.pin_d7 = 35;
-  c.pin_xclk = 0; c.pin_pclk = 22; c.pin_vsync = 25; c.pin_href = 23;
-  c.pin_sccb_sda = 26; c.pin_sccb_scl = 27;
-  c.pin_pwdn = 32; c.pin_reset = -1;
-  c.xclk_freq_hz = 20000000;
-  c.pixel_format = PIXFORMAT_JPEG;
-  // buffers are sized here, so start with the largest resolution
-  c.frame_size = psramFound() ? FRAMESIZE_XGA : FRAMESIZE_QVGA;
-  c.jpeg_quality = 10;
-  c.fb_count = psramFound() ? 2 : 1;
-  if (!psramFound()) c.fb_location = CAMERA_FB_IN_DRAM;
-  if (esp_camera_init(&c) != ESP_OK) return false;
+  camera_config_t config;
+  config.ledc_channel = LEDC_CHANNEL_0;
+  config.ledc_timer = LEDC_TIMER_0;
+  config.pin_d0 = 5;   config.pin_d1 = 18;  config.pin_d2 = 19;  config.pin_d3 = 21;
+  config.pin_d4 = 36;  config.pin_d5 = 39;  config.pin_d6 = 34;  config.pin_d7 = 35;
+  config.pin_xclk = 0;
+  config.pin_pclk = 22;
+  config.pin_vsync = 25;
+  config.pin_href = 23;
+  config.pin_sccb_sda = 26;
+  config.pin_sccb_scl = 27;
+  config.pin_pwdn = 32;
+  config.pin_reset = -1;
+  config.xclk_freq_hz = 20000000;
+  config.frame_size = FRAMESIZE_UXGA;
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+  config.fb_location = CAMERA_FB_IN_PSRAM;
+  config.jpeg_quality = 12;
+  config.fb_count = 1;
+
+  if (psramFound()) {
+    config.jpeg_quality = 10;
+    config.fb_count = 2;
+    config.grab_mode = CAMERA_GRAB_LATEST;
+  } else {
+    config.frame_size = FRAMESIZE_SVGA;
+    config.fb_location = CAMERA_FB_IN_DRAM;
+  }
+
+  esp_err_t err = esp_camera_init(&config);
+  if (err != ESP_OK) {
+    Serial.printf("Camera init failed with error 0x%x\n", err);
+    return false;
+  }
+
   sensor_t *s = esp_camera_sensor_get();
-  s->set_framesize(s, psramFound() ? FRAMESIZE_VGA : FRAMESIZE_QVGA);
+  if (s->id.PID == OV3660_PID) {
+    s->set_vflip(s, 1);
+    s->set_brightness(s, 1);
+    s->set_saturation(s, -2);
+  }
+  s->set_framesize(s, FRAMESIZE_QVGA);
   return true;
 }
 
@@ -120,19 +145,23 @@ void addPage(httpd_handle_t server, const char *path, esp_err_t (*handler)(httpd
 
 void setup() {
   Serial.begin(115200);
-  if (!startCamera()) {
-    Serial.println("Camera init failed, restarting");
-    delay(3000);
-    ESP.restart();
-  }
+  Serial.setDebugOutput(true);
+  Serial.println();
+  Serial.println("1) starting the camera");
+  if (!startCamera()) return;          // unplug the power before trying again
   flashBegin();
-  WiFi.mode(WIFI_STA);
-  WiFi.config(ip, gateway, mask);
-  WiFi.setSleep(false);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(SSID, PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) delay(500);
 
+  Serial.println("2) connecting to the hotspot SmartHome");
+  WiFi.config(ip, gateway, mask);
+  WiFi.begin(SSID, PASSWORD);
+  WiFi.setSleep(false);
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println();
+
+  Serial.println("3) starting the web server");
   // settings and photos on port 80, the stream on port 81 (it keeps its server busy)
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   httpd_handle_t web = NULL, video = NULL;
@@ -140,12 +169,12 @@ void setup() {
     addPage(web, "/control", control);
     addPage(web, "/capture", capture);
   }
-  config.server_port = 81;
+  config.server_port += 1;
   config.ctrl_port += 1;
   if (httpd_start(&video, &config) == ESP_OK) addPage(video, "/stream", stream);
   Serial.println("Stream: http://192.168.43.50:81/stream");
 }
 
 void loop() {
-  delay(1000);
+  delay(10000);
 }
