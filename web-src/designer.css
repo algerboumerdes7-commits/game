@@ -29,3 +29,4 @@ main#work{flex:1;min-height:0;overflow:auto;direction:ltr;display:flex;padding:1
 .geo{display:grid;grid-template-columns:1fr 1fr;grid-column-gap:14px}
 .geo input{width:80px;direction:ltr}
 dialog{max-height:92vh}
+#conflicts{position:fixed;left:12px;right:12px;bottom:10px;z-index:30;padding:8px 14px;border-radius:10px;background:#3a2405;border:1px solid #fbbf24;color:#fde68a;text-align:center;cursor:pointer}

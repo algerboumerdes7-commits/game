@@ -488,6 +488,9 @@ function apply(data) {
   })) activePageId = pages[0].id;
   saveLayout();
   render();
+  if (!DESIGNER) devices.forEach(function (d) {
+    return syncOutputs(d.id, false);
+  });
   if (changed) reconnect();else subscribe();
 }
 
@@ -660,10 +663,7 @@ function connectDev(d) {
         if (/^A\d+$/.test(c)) sendTo(d.id, 'R ' + c);
       });
     });
-    for (var k in outputs) {
-      var idx = k.indexOf('::');
-      if (idx > 0 && k.slice(0, idx) === d.id) sendTo(d.id, k.slice(idx + 2) + '=' + outputs[k]);
-    }
+    syncOutputs(d.id, true);
   };
   sock.onmessage = function (e) {
     var text = String(e.data);
@@ -701,6 +701,38 @@ function connectDev(d) {
 function connect() {
   devices.forEach(connectDev);
   renderDevs();
+}
+var online = function online(did) {
+  return demo || !!(sockets[did] && sockets[did].readyState === 1);
+};
+/* Sends the remembered outputs of a board. A channel whose widget was removed is switched
+   off and forgotten, so that no pin stays on without a button to control it. */
+function syncOutputs(did, resend) {
+  var used = {};
+  allItems().forEach(function (i) {
+    if ((i.devId || activeDevId) !== did) return;
+    if (['switch', 'push', 'slider', 'fan', 'schedule', 'timer', 'servo', 'knob'].indexOf(i.type) >= 0) used[i.ch] = 1;
+    if (i.type === 'rgb') used.RGB = 1;
+  });
+  for (var k in outputs) {
+    var at = k.indexOf('::');
+    if (at < 1 || k.slice(0, at) !== did) continue;
+    var ch = k.slice(at + 2);
+    if (used[ch]) {
+      if (resend) sendTo(did, ch + '=' + outputs[k]);
+      continue;
+    }
+    var off = /^([DP]\d+|RGB)$/.test(ch) ? 0 : ch === 'HSET' ? -1 : null;
+    if (off === null) {
+      delete outputs[k];
+      continue;
+    }
+    if (online(did)) {
+      sendTo(did, ch + '=' + off);
+      delete outputs[k];
+    } else outputs[k] = off; // sent on reconnect
+  }
+  store.set('outputs', outputs);
 }
 function output(ch, v, devId) {
   if (DESIGNER) {
@@ -741,6 +773,7 @@ function receiveText(ch, text, devId) {
 function startTimer(i, did, secs) {
   var w = 'W' + i.ch.slice(1);
   if (DESIGNER && editing) return;
+  if (!DESIGNER && !online(did)) return false;
   forget(keyOf(did, 'D' + i.ch.slice(1)));
   values[keyOf(did, 'D' + i.ch.slice(1))] = secs > 0 ? 1 : 0;
   values[keyOf(did, w)] = secs; // shown at once; the board then reports what is left
@@ -1224,6 +1257,19 @@ function showData(i) {
     }));
   })))));
 }
+/* repeats a command every 0.3s until told to stop; stops if the widget leaves the screen */
+function beater(el, stop) {
+  var timer = 0;
+  return function (say) {
+    clearInterval(timer);
+    if (say) timer = setInterval(function () {
+      if (document.contains(el)) say();else {
+        clearInterval(timer);
+        stop();
+      }
+    }, 300);
+  };
+}
 function body(i) {
   var did = i.devId || activeDevId,
     vOf = function vOf(c) {
@@ -1381,6 +1427,10 @@ function body(i) {
         var last = 0,
           sent = '',
           later = 0;
+        var hold = beater(pad, function () {
+          output('JX', 0, did);
+          output('JY', 0, did);
+        });
         var _move = function move(x, y, force) {
           stick.style.left = 50 + x * 32 + '%';
           stick.style.top = 50 + y * 32 + '%';
@@ -1397,8 +1447,14 @@ function body(i) {
           }
           sent = msg;
           last = now;
-          output('JX', Math.round(x * 100), did);
-          output('JY', Math.round(-y * 100), did);
+          var jx = Math.round(x * 100),
+            jy = Math.round(-y * 100),
+            say = function say() {
+              output('JX', jx, did);
+              output('JY', jy, did);
+            };
+          say();
+          hold(jx || jy ? say : null);
         };
         var at = function at(e) {
           var r = pad.getBoundingClientRect();
@@ -1427,20 +1483,28 @@ function body(i) {
             className: 'arrows'
           });
         _pad.style.width = _pad.style.height = _size + 'px';
+        var _hold = beater(_pad, function () {
+          return output('DIR', 0, did);
+        });
         var _loop3 = function _loop3() {
           var _arr4$_i = _slicedToArray(_arr4[_i7], 3),
             label = _arr4$_i[0],
             code = _arr4$_i[1],
             cls = _arr4$_i[2];
           var t = h('button', {
-            className: cls,
-            textContent: label
-          });
+              className: cls,
+              textContent: label
+            }),
+            say = function say() {
+              return output('DIR', code, did);
+            };
           gesture(t, function () {
             if (editing) return false;
-            output('DIR', code, did);
+            say();
+            _hold(say);
           }, function () {}, function () {
-            return output('DIR', 0, did);
+            _hold(null);
+            output('DIR', 0, did);
           });
           _pad.append(t);
         };
@@ -1537,12 +1601,13 @@ function body(i) {
           var v = _r.value.trim();
           if (!v || DESIGNER && editing) return;
           store.set('in_' + i.id, v);
-          output(i.ch, v, did);
+          var sent = DESIGNER || online(did);
+          if (sent) output(i.ch, v, did);
           _r.blur();
-          ok.textContent = '✓';
+          ok.textContent = sent ? '✓' : 'غير متصل';
           setTimeout(function () {
             return ok.textContent = 'إرسال';
-          }, 1000);
+          }, 1500);
         };
         ok.onclick = go;
         _r.onkeydown = function (e) {
@@ -1604,15 +1669,21 @@ function body(i) {
           two = function two(x) {
             return ('0' + x).slice(-2);
           };
+        var run = function run(s) {
+          if (startTimer(i, did, s) === false) {
+            _t3.textContent = 'غير متصل';
+            setTimeout(refresh, 1500);
+          }
+        };
         _t3.onclick = function () {
           if (left() > 0) {
-            startTimer(i, did, 0);
+            run(0);
             return;
           }
           var s = Math.max(0, Math.min(86400, Math.round((+min.value || 0) * 60 + (+sec.value || 0))));
           if (!s) return;
           store.set('tm_' + i.id, s);
-          startTimer(i, did, s);
+          run(s);
         };
         updaters.push(function () {
           var s = left();
@@ -1968,6 +2039,84 @@ function setView(v) {
   fit();
   refresh();
 }
+/* physical pins a widget drives or reads, with the kind of use */
+function pinsOf(i, board) {
+  var _ref6;
+  var esp32 = board !== 'esp8266',
+    use = function use(kind, list) {
+      return list.map(function (p) {
+        return [esp32 ? 'GPIO' + p : p, kind];
+      });
+    };
+  var label = function label(c) {
+      return esp32 ? c.slice(1) : 'D' + c.slice(1);
+    },
+    one = function one(c, kind) {
+      return /^[DPS]\d+$/.test(c) ? use(kind, [label(c)]) : [];
+    };
+  var reads = function reads(c) {
+    return /^A\d+$/.test(c) ? use('input', [esp32 ? c.slice(1) : c]) : [];
+  };
+  if (i.type === 'joystick' || i.type === 'dpad') return use('motor', esp32 ? [16, 17, 18, 19] : ['D1', 'D2', 'D5', 'D6']);
+  if (i.type === 'rgb') return use('rgb', esp32 ? [25, 32, 33] : ['D7', 'D6', 'D8']);
+  if (i.ch === 'HSET' && i.type === 'knob') return use('humid', [esp32 ? 27 : 'D0']);
+  if (i.type === 'servo') return one(i.ch, 'servo');
+  if (['switch', 'push', 'slider', 'fan', 'schedule', 'timer', 'knob'].indexOf(i.type) >= 0) return one(i.ch, 'out');
+  if (['gauge', 'bar', 'tank', 'value', 'led', 'alarm', 'data', 'chart', 'list', 'multi'].indexOf(i.type) >= 0) return _callSpread((_ref6 = []).concat, _ref6, _toConsumableArray(chansOf(i).map(reads)));
+  return [];
+}
+function pinConflicts() {
+  var seen = {},
+    found = [];
+  allItems().forEach(function (i) {
+    var d = getDev(i.devId || activeDevId);
+    pinsOf(i, d.board).forEach(function (p) {
+      var key = d.id + ' ' + p[0],
+        list = seen[key] || (seen[key] = {
+          pin: p[0],
+          dev: d.name,
+          uses: []
+        });
+      list.uses.push({
+        kind: p[1],
+        name: i.name
+      });
+    });
+  });
+  var _loop7 = function _loop7() {
+    var s = seen[key];
+    if (s.uses.some(function (u) {
+      return u.kind !== s.uses[0].kind;
+    })) found.push("".concat(s.dev, " \xB7 ").concat(s.pin, ": ").concat(s.uses.map(function (u) {
+      return '«' + u.name + '»';
+    }).filter(function (n, k, a) {
+      return a.indexOf(n) === k;
+    }).join(' و ')));
+  };
+  for (var key in seen) {
+    _loop7();
+  }
+  return found;
+}
+var dismissed = '';
+function showConflicts() {
+  if (!DESIGNER) return;
+  var bar = $('conflicts');
+  if (!bar) {
+    bar = h('div', {
+      id: 'conflicts',
+      title: 'اضغط للإخفاء'
+    });
+    bar.onclick = function () {
+      dismissed = bar.textContent;
+      bar.hidden = true;
+    };
+    document.body.append(bar);
+  }
+  var list = pinConflicts();
+  bar.textContent = list.length ? '⚠ تعارض منافذ — ' + list.slice(0, 4).join(' | ') + (list.length > 4 ? ' …' : '') : '';
+  bar.hidden = !list.length || bar.textContent === dismissed;
+}
 function render() {
   renderTabs();
   var page = curPage(),
@@ -2022,6 +2171,7 @@ function render() {
   paintGrid();
   fit();
   refresh();
+  showConflicts();
 }
 /* designer grid: visible lines, snapping, and alignment guides */
 var grid = DESIGNER ? Object.assign({

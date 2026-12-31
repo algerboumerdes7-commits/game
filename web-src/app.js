@@ -180,6 +180,7 @@ function apply(data){
  if(changed){devices=data.devices;if(!devices.some(d=>d.id===activeDevId))activeDevId=devices[0].id;saveDevices()}
  pages=data.pages;if(!pages.some(p=>p.id===activePageId))activePageId=pages[0].id;
  saveLayout();render();
+ if(!DESIGNER)devices.forEach(d=>syncOutputs(d.id,false));
  if(changed)reconnect();else subscribe();
 }
 
@@ -252,7 +253,7 @@ function connectDev(d){
   devStatus[d.id]='متصل';renderDevs();
   if(d.id===devices[0].id)sock.send('GET_LAYOUT');
   allItems().filter(i=>(i.devId||activeDevId)===d.id).forEach(i=>chansOf(i).forEach(c=>{if(/^A\d+$/.test(c))sendTo(d.id,'R '+c)}));
-  for(const k in outputs){const idx=k.indexOf('::');if(idx>0&&k.slice(0,idx)===d.id)sendTo(d.id,k.slice(idx+2)+'='+outputs[k])}
+  syncOutputs(d.id,true);
  };
  sock.onmessage=e=>{
   const text=String(e.data);
@@ -270,6 +271,23 @@ function connectDev(d){
  };
 }
 function connect(){devices.forEach(connectDev);renderDevs()}
+const online=did=>demo||!!(sockets[did]&&sockets[did].readyState===1);
+/* Sends the remembered outputs of a board. A channel whose widget was removed is switched
+   off and forgotten, so that no pin stays on without a button to control it. */
+function syncOutputs(did,resend){
+ const used={};
+ allItems().forEach(i=>{if((i.devId||activeDevId)!==did)return;
+  if(['switch','push','slider','fan','schedule','timer','servo','knob'].indexOf(i.type)>=0)used[i.ch]=1;if(i.type==='rgb')used.RGB=1});
+ for(const k in outputs){
+  const at=k.indexOf('::');if(at<1||k.slice(0,at)!==did)continue;
+  const ch=k.slice(at+2);
+  if(used[ch]){if(resend)sendTo(did,ch+'='+outputs[k]);continue}
+  const off=/^([DP]\d+|RGB)$/.test(ch)?0:ch==='HSET'?-1:null;
+  if(off===null){delete outputs[k];continue}
+  if(online(did)){sendTo(did,ch+'='+off);delete outputs[k]}else outputs[k]=off; // sent on reconnect
+ }
+ store.set('outputs',outputs);
+}
 function output(ch,v,devId){
  if(DESIGNER){if(!editing){if(/^D\d+$/.test(ch))delete values[keyOf(devId,ch)];outputs[keyOf(devId,ch)]=v;refresh()}return}
  const did=devId||activeDevId;
@@ -289,6 +307,7 @@ function receiveText(ch,text,devId){
 function startTimer(i,did,secs){
  const w='W'+i.ch.slice(1);
  if(DESIGNER&&editing)return;
+ if(!DESIGNER&&!online(did))return false;
  forget(keyOf(did,'D'+i.ch.slice(1)));
  values[keyOf(did,'D'+i.ch.slice(1))]=secs>0?1:0;
  values[keyOf(did,w)]=secs; // shown at once; the board then reports what is left
@@ -447,6 +466,11 @@ function showData(i){
  const hk=keyOf(i.devId||activeDevId,i.ch),rows=(hist[hk]||hist[i.ch]||[]).slice(-100).reverse();
  open_(h('h3',{textContent:i.name}),h('table',{},h('tr',{},h('th',{textContent:'الوقت'}),h('th',{textContent:'القيمة'})),...rows.map(p=>h('tr',{},h('td',{textContent:new Date(p[0]).toLocaleString('en-GB')}),h('td',{textContent:fmt(p[1])})))));
 }
+/* repeats a command every 0.3s until told to stop; stops if the widget leaves the screen */
+function beater(el,stop){
+ let timer=0;
+ return say=>{clearInterval(timer);if(say)timer=setInterval(()=>{if(document.contains(el))say();else{clearInterval(timer);stop()}},300)};
+}
 function body(i){
  const did=i.devId||activeDevId,vOf=c=>valFor(did,c),b=h('div',{className:'body'}),on=()=>vOf(i.ch)>0;
  switch(i.type){
@@ -462,15 +486,18 @@ function body(i){
    updaters.push(()=>{const v=vOf(i.ch),f=v===null?0:Math.max(0,Math.min(1,(v-i.min)/(i.max-i.min||1)));water.style.height=f*(th-6)+'px';n.textContent=v===null?'—':Math.round(f*100)+'%'});b.append(tank,n);break}
   case 'joystick':{const size=Math.max(80,Math.min(i.w-30,i.h-60)),pad=h('div',{className:'joy'}),stick=h('i');pad.style.width=pad.style.height=size+'px';pad.append(stick);
    let last=0,sent='',later=0;
+   const hold=beater(pad,()=>{output('JX',0,did);output('JY',0,did)});
    const move=(x,y,force)=>{stick.style.left=50+x*32+'%';stick.style.top=50+y*32+'%';
     clearTimeout(later);const msg=Math.round(x*100)+','+Math.round(-y*100),now=Date.now();if(msg===sent)return;
     // at most ten messages a second, but the final position is always delivered
     if(!force&&now-last<100){later=setTimeout(()=>move(x,y,true),100-(now-last));return}sent=msg;last=now;
-    output('JX',Math.round(x*100),did);output('JY',Math.round(-y*100),did)};
+    const jx=Math.round(x*100),jy=Math.round(-y*100),say=()=>{output('JX',jx,did);output('JY',jy,did)};
+    say();hold(jx||jy?say:null)};
    const at=e=>{const r=pad.getBoundingClientRect();let x=(e.clientX-r.left)/r.width*2-1,y=(e.clientY-r.top)/r.height*2-1;const d=Math.sqrt(x*x+y*y);if(d>1){x/=d;y/=d}move(x,y)};
    gesture(pad,e=>{if(editing)return false;at(e)},at,()=>move(0,0,true));b.append(pad);break}
   case 'dpad':{const size=Math.max(90,Math.min(i.w-30,i.h-60)),pad=h('div',{className:'arrows'});pad.style.width=pad.style.height=size+'px';
-   for(const [label,code,cls] of [['▲',1,'u'],['◀',3,'l'],['▶',4,'r'],['▼',2,'d']]){const t=h('button',{className:cls,textContent:label});gesture(t,()=>{if(editing)return false;output('DIR',code,did)},()=>{},()=>output('DIR',0,did));pad.append(t)}
+   const hold=beater(pad,()=>output('DIR',0,did));
+   for(const [label,code,cls] of [['▲',1,'u'],['◀',3,'l'],['▶',4,'r'],['▼',2,'d']]){const t=h('button',{className:cls,textContent:label}),say=()=>output('DIR',code,did);gesture(t,()=>{if(editing)return false;say();hold(say)},()=>{},()=>{hold(null);output('DIR',0,did)});pad.append(t)}
    b.append(pad);break}
   case 'rgb':{const box=h('div',{className:'swatches'}),level=h('input',{type:'range',min:5,max:100,value:store.get('rgbl_'+i.id,100)});
    const push=()=>{const c=store.get('rgb_'+i.id,0),f=level.value/100;output('RGB',(Math.round((c>>16&255)*f)<<16)+(Math.round((c>>8&255)*f)<<8)+Math.round((c&255)*f),did)};
@@ -480,14 +507,15 @@ function body(i){
   case 'bar':{const n=h('div',{className:'big'}),t=h('div'),f=h('div');const th=Math.max(20,i.h-100);t.style.cssText=`position:relative;width:16px;height:${th}px;border-radius:9px;background:rgba(255,255,255,.12)`;f.style.cssText=`position:absolute;bottom:0;left:0;width:100%;border-radius:9px;background:${i.color};box-shadow:0 0 12px ${i.color}`;t.append(f);updaters.push(()=>{const v=vOf(i.ch);f.style.height=Math.max(0,Math.min(1,(v-i.min)/(i.max-i.min||1)))*th+'px';n.textContent=fmt(v)+i.unit});b.append(t,n);break}
   case 'value':{const n=h('div',{className:'big'});updaters.push(()=>n.textContent=fmt(vOf(i.ch))+' '+i.unit);b.append(n);break}
   case 'entry':{const text=i.style==='text',r=h('input',{type:text?'text':'number',maxLength:100,value:store.get('in_'+i.id,''),placeholder:text?'اكتب نصاً':'اكتب رقماً'}),ok=h('button',{textContent:'إرسال'});
-   const go=()=>{const v=r.value.trim();if(!v||(DESIGNER&&editing))return;store.set('in_'+i.id,v);output(i.ch,v,did);r.blur();ok.textContent='✓';setTimeout(()=>ok.textContent='إرسال',1000)};
+   const go=()=>{const v=r.value.trim();if(!v||(DESIGNER&&editing))return;store.set('in_'+i.id,v);const sent=DESIGNER||online(did);if(sent)output(i.ch,v,did);r.blur();ok.textContent=sent?'✓':'غير متصل';setTimeout(()=>ok.textContent='إرسال',1500)};
    ok.onclick=go;r.onkeydown=e=>{if(e.keyCode===13)go()};b.append(h('div',{className:'entrybox'},r,ok));break}
   case 'msg':{const list=h('div',{className:'msglist'});list.style.height=Math.max(40,i.h-55)+'px';let shown=null;
    updaters.push(()=>{const m=messages[keyOf(did,i.ch)]||[],mark=m.length?m.length+' '+m[0][0]+m[0][1]:'';if(mark===shown)return;shown=mark;
     list.replaceChildren(...(m.length?m.map(x=>h('div',{},h('small',{textContent:new Date(x[0]).toLocaleTimeString('en-GB')}),h('span',{dir:'auto',textContent:x[1]}))):[h('div',{textContent:'لا توجد رسائل بعد'})]))});b.append(list);break}
   case 'timer':{const saved=store.get('tm_'+i.id,i.secs),n=h('div',{className:'big'}),min=h('input',{type:'number',min:0,max:1440,value:Math.floor(saved/60)}),sec=h('input',{type:'number',min:0,max:59,value:saved%60}),t=h('button');
    const left=()=>vOf('W'+i.ch.slice(1))||0,two=x=>('0'+x).slice(-2);
-   t.onclick=()=>{if(left()>0){startTimer(i,did,0);return}const s=Math.max(0,Math.min(86400,Math.round((+min.value||0)*60+(+sec.value||0))));if(!s)return;store.set('tm_'+i.id,s);startTimer(i,did,s)};
+   const run=s=>{if(startTimer(i,did,s)===false){t.textContent='غير متصل';setTimeout(refresh,1500)}};
+   t.onclick=()=>{if(left()>0){run(0);return}const s=Math.max(0,Math.min(86400,Math.round((+min.value||0)*60+(+sec.value||0))));if(!s)return;store.set('tm_'+i.id,s);run(s)};
    updaters.push(()=>{const s=left();n.textContent=two(Math.floor(s/60))+':'+two(s%60);t.textContent=s>0?'إيقاف':'ابدأ'});
    b.append(n,h('div',{className:'timebox'},min,h('span',{textContent:'د'}),sec,h('span',{textContent:'ث'})),t);break}
   case 'multi':{let range=36e5;const series=parts(i.opts,DEFAULT_SERIES).slice(0,3),colors=[i.color,'#4ade80','#fbbf24'],cv=h('canvas'),bar=h('div',{className:'rg'}),legend=h('div',{className:'legend'});
@@ -577,6 +605,36 @@ function addItem(type){
  const el=$('stage').lastChild;el.classList.add('fresh');setTimeout(()=>el.classList.remove('fresh'),3000);
 }
 function setView(v){view=v;zoom=null;$('screen').scrollTop=0;fit();refresh()}
+/* physical pins a widget drives or reads, with the kind of use */
+function pinsOf(i,board){
+ const esp32=board!=='esp8266',use=(kind,list)=>list.map(p=>[esp32?'GPIO'+p:p,kind]);
+ const label=c=>esp32?c.slice(1):'D'+c.slice(1),one=(c,kind)=>/^[DPS]\d+$/.test(c)?use(kind,[label(c)]):[];
+ const reads=c=>/^A\d+$/.test(c)?use('input',[esp32?c.slice(1):c]):[];
+ if(i.type==='joystick'||i.type==='dpad')return use('motor',esp32?[16,17,18,19]:['D1','D2','D5','D6']);
+ if(i.type==='rgb')return use('rgb',esp32?[25,32,33]:['D7','D6','D8']);
+ if(i.ch==='HSET'&&i.type==='knob')return use('humid',[esp32?27:'D0']);
+ if(i.type==='servo')return one(i.ch,'servo');
+ if(['switch','push','slider','fan','schedule','timer','knob'].indexOf(i.type)>=0)return one(i.ch,'out');
+ if(['gauge','bar','tank','value','led','alarm','data','chart','list','multi'].indexOf(i.type)>=0)return[].concat(...chansOf(i).map(reads));
+ return[];
+}
+function pinConflicts(){
+ const seen={},found=[];
+ allItems().forEach(i=>{const d=getDev(i.devId||activeDevId);pinsOf(i,d.board).forEach(p=>{
+  const key=d.id+' '+p[0],list=seen[key]||(seen[key]={pin:p[0],dev:d.name,uses:[]});list.uses.push({kind:p[1],name:i.name})})});
+ for(const key in seen){const s=seen[key];if(s.uses.some(u=>u.kind!==s.uses[0].kind))
+  found.push(`${s.dev} · ${s.pin}: ${s.uses.map(u=>'«'+u.name+'»').filter((n,k,a)=>a.indexOf(n)===k).join(' و ')}`)}
+ return found;
+}
+let dismissed='';
+function showConflicts(){
+ if(!DESIGNER)return;
+ let bar=$('conflicts');
+ if(!bar){bar=h('div',{id:'conflicts',title:'اضغط للإخفاء'});bar.onclick=()=>{dismissed=bar.textContent;bar.hidden=true};document.body.append(bar)}
+ const list=pinConflicts();
+ bar.textContent=list.length?'⚠ تعارض منافذ — '+list.slice(0,4).join(' | ')+(list.length>4?' …':''):'';
+ bar.hidden=!list.length||bar.textContent===dismissed;
+}
 function render(){
  renderTabs();
  const page=curPage(),items=page.items;
@@ -589,7 +647,7 @@ function render(){
   else e.append(title,...tags,...(['panel','label'].includes(i.type)?[]:[body(i)]));
   if(editing){const grip=h('div',{className:'grip'});e.append(grip);drag(e,grip,i,place)}
   return e}));
- paintGrid();fit();refresh();
+ paintGrid();fit();refresh();showConflicts();
 }
 /* designer grid: visible lines, snapping, and alignment guides */
 const grid=DESIGNER?Object.assign({show:true,size:20},store.get('grid',{})):{show:false,size:20};

@@ -31,6 +31,7 @@ const int MOTOR[] = {5, 4, 14, 12};      // L298N IN1, IN2, IN3, IN4 (joystick a
 const int RGB_PINS[] = {13, 12, 15};          // red, green, blue (common cathode)
 int joyX = 0, joyY = 0;
 bool driving = false;
+unsigned long lastMove = 0;          // the app repeats motion commands while held
 Servo servos[9];
 unsigned long offAt[9];             // countdown timers, one for each output
 bool timing[9];
@@ -67,6 +68,7 @@ void drive(int left, int right) {          // -100..100 for each side
 
 // Returns true when the message was a motion or colour command.
 bool extra(const String &key, int value) {
+  if (key == "JX" || key == "JY" || key == "DIR") lastMove = millis();
   if (key == "JX") { joyX = value; drive(joyY + joyX, joyY - joyX); }
   else if (key == "JY") { joyY = value; drive(joyY + joyX, joyY - joyX); }
   else if (key == "DIR") {                 // 0 stop, 1 forward, 2 back, 3 left, 4 right
@@ -101,12 +103,17 @@ void handle(const String &m) {
     return;
   }
   int value = m.substring(eq + 1).toInt();
-  if (key == "HSET") { target = value; return; }
+  if (key == "HSET") {                       // a negative target turns the humidifier off
+    target = value;
+    if (value < 0) digitalWrite(HUMIDIFIER_PIN, LOW);
+    return;
+  }
   if (extra(key, value)) return;
   int gpio = gpioFor(key.substring(1).toInt());
   if (gpio < 0) return;
   int n = key.substring(1).toInt();
   if (key[0] == 'W') {                      // on for this many seconds; 0 stops now
+    if (servos[n].attached()) servos[n].detach();
     pinMode(gpio, OUTPUT);
     digitalWrite(gpio, value > 0 ? HIGH : LOW);
     timing[n] = value > 0;
@@ -119,7 +126,7 @@ void handle(const String &m) {
     if (!servos[n].attached()) servos[n].attach(gpio);
     servos[n].write(constrain(value, 0, 180));
   }
-  if (key[0] == 'D') { pinMode(gpio, OUTPUT); digitalWrite(gpio, value ? HIGH : LOW); }
+  if (key[0] == 'D') { if (servos[n].attached()) servos[n].detach(); pinMode(gpio, OUTPUT); digitalWrite(gpio, value ? HIGH : LOW); }
   if (key[0] == 'P') { analogWrite(gpio, constrain(value, 0, 1023)); }
 }
 
@@ -144,7 +151,7 @@ void saveLayout(uint8_t client, const String &json) {
 
 void onEvent(uint8_t client, WStype_t type, uint8_t *data, size_t length) {
   if (type == WStype_DISCONNECTED && driving) { joyX = joyY = 0; drive(0, 0); }
-  if (type == WStype_CONNECTED) sendMessage(1, "اللوحة متصلة");
+  if (type == WStype_CONNECTED) { String hello = "MSG1=اللوحة متصلة"; ws.sendTXT(client, hello); }
   if (type != WStype_TEXT) return;
   String m((const char *)data);
   if (m == "GET_LAYOUT") sendLayout(client);
@@ -179,12 +186,15 @@ void runTimers() {
       report("D" + String(p.label), 0);
       left = 0;
     }
+    if (left > 0) report("D" + String(p.label), 1);   // for an app opened during the countdown
     report("W" + String(p.label), (left + 999) / 1000);
   }
 }
 
 void loop() {
   ws.loop();
+  // the phone went out of range or froze: do not leave the motors running
+  if (driving && millis() - lastMove > 1000) { joyX = joyY = 0; drive(0, 0); }
   runTimers();
   if (millis() - last < 2000) return;
   last = millis();

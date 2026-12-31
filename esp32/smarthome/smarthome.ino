@@ -30,6 +30,7 @@ const int MOTOR[] = {16, 17, 18, 19};      // L298N IN1, IN2, IN3, IN4 (joystick
 const int RGB_PINS[] = {25, 32, 33};          // red, green, blue (common cathode)
 int joyX = 0, joyY = 0;
 bool driving = false;
+unsigned long lastMove = 0;          // the app repeats motion commands while held
 Servo servos[40];
 unsigned long offAt[40];             // countdown timers, one for each output
 bool timing[40];
@@ -38,6 +39,16 @@ unsigned long lastTimer = 0;
 void report(const String &key, float value) {
   String m = key + "=" + String(value, 1);
   ws.broadcastTXT(m);
+}
+
+// A pin used for PWM or a servo ignores digitalWrite until it is released.
+void release(int pin) {
+  if (servos[pin].attached()) servos[pin].detach();
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcDetach(pin);
+#else
+  ledcDetachPin(pin);
+#endif
 }
 
 void sendMessage(int box, const String &text) {   // box 1..4 = MSG1..MSG4
@@ -66,6 +77,7 @@ void drive(int left, int right) {          // -100..100 for each side
 
 // Returns true when the message was a motion or colour command.
 bool extra(const String &key, int value) {
+  if (key == "JX" || key == "JY" || key == "DIR") lastMove = millis();
   if (key == "JX") { joyX = value; drive(joyY + joyX, joyY - joyX); }
   else if (key == "JY") { joyY = value; drive(joyY + joyX, joyY - joyX); }
   else if (key == "DIR") {                 // 0 stop, 1 forward, 2 back, 3 left, 4 right
@@ -104,11 +116,16 @@ void handle(const String &m) {
     return;
   }
   int value = m.substring(eq + 1).toInt();
-  if (key == "HSET") { target = value; return; }
+  if (key == "HSET") {                       // a negative target turns the humidifier off
+    target = value;
+    if (value < 0) digitalWrite(HUMIDIFIER_PIN, LOW);
+    return;
+  }
   if (extra(key, value)) return;
   int pin = key.substring(1).toInt();
   if (!has(OUTPUTS, pin)) return;
   if (key[0] == 'W') {                      // on for this many seconds; 0 stops now
+    release(pin);
     pinMode(pin, OUTPUT);
     digitalWrite(pin, value > 0 ? HIGH : LOW);
     timing[pin] = value > 0;
@@ -121,7 +138,7 @@ void handle(const String &m) {
     if (!servos[pin].attached()) servos[pin].attach(pin);
     servos[pin].write(constrain(value, 0, 180));
   }
-  if (key[0] == 'D') { pinMode(pin, OUTPUT); digitalWrite(pin, value ? HIGH : LOW); }
+  if (key[0] == 'D') { release(pin); pinMode(pin, OUTPUT); digitalWrite(pin, value ? HIGH : LOW); }
   if (key[0] == 'P') { analogWrite(pin, constrain(value, 0, 255)); }
 }
 
@@ -146,7 +163,7 @@ void saveLayout(uint8_t client, const String &json) {
 
 void onEvent(uint8_t client, WStype_t type, uint8_t *data, size_t length) {
   if (type == WStype_DISCONNECTED && driving) { joyX = joyY = 0; drive(0, 0); }
-  if (type == WStype_CONNECTED) sendMessage(1, "اللوحة متصلة");
+  if (type == WStype_CONNECTED) { String hello = "MSG1=اللوحة متصلة"; ws.sendTXT(client, hello); }
   if (type != WStype_TEXT) return;
   String m((const char *)data);
   if (m == "GET_LAYOUT") sendLayout(client);
@@ -180,12 +197,15 @@ void runTimers() {
       report("D" + String(pin), 0);
       left = 0;
     }
+    if (left > 0) report("D" + String(pin), 1);   // for an app opened during the countdown
     report("W" + String(pin), (left + 999) / 1000);
   }
 }
 
 void loop() {
   ws.loop();
+  // the phone went out of range or froze: do not leave the motors running
+  if (driving && millis() - lastMove > 1000) { joyX = joyY = 0; drive(0, 0); }
   runTimers();
   if (millis() - last < 2000) return;
   last = millis();
