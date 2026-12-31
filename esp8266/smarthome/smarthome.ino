@@ -32,6 +32,25 @@ const int RGB_PINS[] = {13, 12, 15};          // red, green, blue (common cathod
 int joyX = 0, joyY = 0;
 bool driving = false;
 Servo servos[9];
+unsigned long offAt[9];             // countdown timers, one for each output
+bool timing[9];
+unsigned long lastTimer = 0;
+
+void report(const String &key, float value) {
+  String m = key + "=" + String(value, 1);
+  ws.broadcastTXT(m);
+}
+
+void sendMessage(int box, const String &text) {   // box 1..4 = MSG1..MSG4
+  String m = "MSG" + String(box) + "=" + text;
+  ws.broadcastTXT(m);
+}
+
+// Text or a number typed in the app (box 1..4 = T1..T4). Put your own code here.
+void onInput(int box, const String &text) {
+  Serial.println("T" + String(box) + " = " + text);
+  sendMessage(box, "وصل: " + text);
+}
 
 void drive(int left, int right) {          // -100..100 for each side
   driving = left || right;
@@ -77,13 +96,26 @@ void handle(const String &m) {
   int eq = m.indexOf('=');
   if (eq < 1) return;
   String key = m.substring(0, eq);
+  if (key.length() == 2 && key[0] == 'T' && isDigit(key[1])) {
+    onInput(key.substring(1).toInt(), m.substring(eq + 1));
+    return;
+  }
   int value = m.substring(eq + 1).toInt();
   if (key == "HSET") { target = value; return; }
   if (extra(key, value)) return;
   int gpio = gpioFor(key.substring(1).toInt());
   if (gpio < 0) return;
+  int n = key.substring(1).toInt();
+  if (key[0] == 'W') {                      // on for this many seconds; 0 stops now
+    pinMode(gpio, OUTPUT);
+    digitalWrite(gpio, value > 0 ? HIGH : LOW);
+    timing[n] = value > 0;
+    offAt[n] = millis() + value * 1000UL;
+    report("W" + String(n), value > 0 ? value : 0);
+    if (value <= 0) report("D" + String(n), 0);
+  }
+  if (key[0] == 'D' || key[0] == 'P') timing[n] = false;   // a manual command wins
   if (key[0] == 'S') {
-    int n = key.substring(1).toInt();
     if (!servos[n].attached()) servos[n].attach(gpio);
     servos[n].write(constrain(value, 0, 180));
   }
@@ -112,16 +144,12 @@ void saveLayout(uint8_t client, const String &json) {
 
 void onEvent(uint8_t client, WStype_t type, uint8_t *data, size_t length) {
   if (type == WStype_DISCONNECTED && driving) { joyX = joyY = 0; drive(0, 0); }
+  if (type == WStype_CONNECTED) sendMessage(1, "اللوحة متصلة");
   if (type != WStype_TEXT) return;
   String m((const char *)data);
   if (m == "GET_LAYOUT") sendLayout(client);
   else if (m.startsWith("LAYOUT=")) saveLayout(client, m.substring(7));
   else handle(m);
-}
-
-void report(const String &key, float value) {
-  String m = key + "=" + String(value, 1);
-  ws.broadcastTXT(m);
 }
 
 void setup() {
@@ -139,8 +167,25 @@ void setup() {
   ws.onEvent(onEvent);
 }
 
+void runTimers() {
+  if (millis() - lastTimer < 1000) return;
+  lastTimer = millis();
+  for (const Pin &p : PINS) {
+    if (!timing[p.label]) continue;
+    long left = (long)(offAt[p.label] - millis());
+    if (left <= 0) {
+      timing[p.label] = false;
+      digitalWrite(p.gpio, LOW);
+      report("D" + String(p.label), 0);
+      left = 0;
+    }
+    report("W" + String(p.label), (left + 999) / 1000);
+  }
+}
+
 void loop() {
   ws.loop();
+  runTimers();
   if (millis() - last < 2000) return;
   last = millis();
   float t = dht.readTemperature(), h = dht.readHumidity();

@@ -6,7 +6,7 @@ function _slicedToArray(e, i) { return _iterableToArrayLimit(e, i) || _unsupport
 function _nonIterableRest() { throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); }
 function _iterableToArrayLimit(r, l) { var t = null == r ? null : "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (Array.isArray(r) && (null == t || t === ("undefined" != typeof Symbol && [][Symbol.iterator]) || t === []["@@iterator"])) return r; if (null != t) { var e, n, i, a, o = [], u = !0, f = !1; try { if (i = (t = t.call(r)).next, 0 === l) { if (Object(t) !== t) return; u = !1; } else for (; !(u = (e = i.call(t)).done) && (o.push(e.value), o.length !== l); u = !0); } catch (r) { f = !0, n = r; } finally { try { if (!u && null != (a = t.return) && (a = a.call(t), Object(a) !== a)) return; } finally { if (f) throw n; } } return o; } }
 function _callSpread(a, e, l) { return a.apply(e, l); }
-function _createForOfIteratorHelper(e, t) { var _n6 = "undefined" != typeof Symbol && e[Symbol.iterator] || e["@@iterator"]; if (!_n6) { if (Array.isArray(e) || (_n6 = _unsupportedIterableToArray(e)) || t && e && "number" == typeof e.length) { _n6 && (e = _n6); var o = 0, F = function F() {}; return { s: F, n: function n() { return o >= e.length ? { done: !0 } : { done: !1, value: e[o++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var a, i, u = !0; return { s: function s() { _n6 = _n6.call(e); }, n: function n() { u = !0; var r = _n6.next(); return r.done ? { done: !0 } : { value: r.value, done: u = !1 }; }, e: function e(r) { a = !0, i = r; }, f: function f() { try { if (!u) { var r = _n6.return; if (null != r && (r = r.call(_n6), Object(r) !== r)) throw TypeError("iterator result is not an object"); } } finally { if (a) throw i; } } }; }
+function _createForOfIteratorHelper(e, t) { var _n7 = "undefined" != typeof Symbol && e[Symbol.iterator] || e["@@iterator"]; if (!_n7) { if (Array.isArray(e) || (_n7 = _unsupportedIterableToArray(e)) || t && e && "number" == typeof e.length) { _n7 && (e = _n7); var o = 0, F = function F() {}; return { s: F, n: function n() { return o >= e.length ? { done: !0 } : { done: !1, value: e[o++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var a, i, u = !0; return { s: function s() { _n7 = _n7.call(e); }, n: function n() { u = !0; var r = _n7.next(); return r.done ? { done: !0 } : { value: r.value, done: u = !1 }; }, e: function e(r) { a = !0, i = r; }, f: function f() { try { if (!u) { var r = _n7.return; if (null != r && (r = r.call(_n7), Object(r) !== r)) throw TypeError("iterator result is not an object"); } } finally { if (a) throw i; } } }; }
 function ownKeys(e, r) { var t = Object.keys(e); if (Object.getOwnPropertySymbols) { var o = Object.getOwnPropertySymbols(e); r && (o = o.filter(function (r) { return Object.getOwnPropertyDescriptor(e, r).enumerable; })), t.push.apply(t, o); } return t; }
 function _objectSpread(r) { for (var t = 1; t < arguments.length; t++) { var o = null != arguments[t] ? arguments[t] : {}; t % 2 ? ownKeys(Object(o), !0).forEach(function (t) { _defineProperty(r, t, o[t]); }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(r, Object.getOwnPropertyDescriptors(o)) : ownKeys(Object(o)).forEach(function (e) { Object.defineProperty(r, e, Object.getOwnPropertyDescriptor(o, e)); }); } return r; }
 function _defineProperty(r, t, o) { return (t = _toPropertyKey(t)) in r ? Object.defineProperty(r, t, { value: o, enumerable: !0, configurable: !0, writable: !0 }) : r[t] = o, r; }
@@ -154,6 +154,9 @@ function chList(b, type) {
   if (type === 'joystick') return ['JOY'];
   if (type === 'dpad') return ['DIR'];
   if (type === 'rgb') return ['RGB'];
+  if (type === 'timer') return s.out;
+  if (type === 'entry') return ['T1', 'T2', 'T3', 'T4'];
+  if (type === 'msg') return ['MSG1', 'MSG2', 'MSG3', 'MSG4'];
   if (['gauge', 'bar', 'tank', 'value', 'led', 'alarm', 'data', 'chart'].includes(type)) return s.in;
   return null;
 }
@@ -165,10 +168,20 @@ var ICONS = ['', '💡', '🌀', '🔥', '❄️', '💧', '🚪', '🔒', '🔔
 var STYLES = {
   switch: [['مفتاح منزلق', ''], ['زر دائري', 'round'], ['مربع اختيار', 'box']],
   push: [['مستطيل', ''], ['دائري', 'round']],
+  entry: [['رقم', ''], ['نص', 'text']],
   gauge: [['قوس', ''], ['مؤشر بإبرة', 'needle'], ['رقم فقط', 'number']]
 };
 var DEFAULT_LEVELS = 'إيقاف,0\nمنخفض,33\nمتوسط,66\nعالٍ,100',
   DEFAULT_ROWS = 'الرطوبة,HUM,%\nالحرارة,TEMP,°C';
+var DEFAULT_SERIES = 'الحرارة,TEMP\nالرطوبة,HUM';
+/* every channel a widget reads */
+var chansOf = function chansOf(i) {
+  return i.type === 'multi' ? parts(i.opts, DEFAULT_SERIES).slice(0, 3).map(function (p) {
+    return p[1];
+  }) : i.type === 'list' ? parts(i.opts, DEFAULT_ROWS).map(function (p) {
+    return p[1];
+  }) : [i.ch];
+};
 var parts = function parts(text, fallback) {
   return String(text || fallback).split('\n').map(function (l) {
     return l.split(',').map(function (x) {
@@ -216,7 +229,15 @@ var TYPES = {
   }, '#4ade80'],
   tank: ['خزان مستوى', 170, 260, 'A34', function () {
     return chList('esp32', 'tank');
-  }, '#3b82f6']
+  }, '#3b82f6'],
+  entry: ['إدخال رقم أو نص', 300, 130, 'T1', function () {
+    return chList('esp32', 'entry');
+  }, '#22d3ee'],
+  msg: ['رسائل اللوحة', 360, 260, 'MSG1', function () {
+    return chList('esp32', 'msg');
+  }, '#4ade80'],
+  timer: ['مؤقت عد تنازلي', 240, 230, 'D23', boardOutFor('esp32'), '#fbbf24'],
+  multi: ['رسم بياني متعدد', 690, 330, '', null, '#3b82f6']
 };
 var nextId = 1;
 var mk = function mk(type, x, y) {
@@ -240,6 +261,8 @@ var mk = function mk(type, x, y) {
     max: type === 'slider' ? boardSpecFor(b).pwmMax : type === 'servo' ? 180 : 100,
     unit: '',
     limit: 25,
+    secs: 60,
+    sound: false,
     on: '18:00',
     off: '23:00',
     active: false
@@ -331,7 +354,7 @@ function cleanItems(list) {
       var x = _step2.value;
       if (!x || !Object.prototype.hasOwnProperty.call(TYPES, x.type)) return null;
       var i = mk(x.type, 0, 0);
-      for (var _i = 0, _arr = ['id', 'x', 'y', 'w', 'h', 'min', 'max', 'limit']; _i < _arr.length; _i++) {
+      for (var _i = 0, _arr = ['id', 'x', 'y', 'w', 'h', 'min', 'max', 'limit', 'secs']; _i < _arr.length; _i++) {
         var k = _arr[_i];
         if (typeof x[k] === 'number' && isFinite(x[k])) i[k] = x[k];
       }
@@ -343,6 +366,7 @@ function cleanItems(list) {
       if (/^#[0-9a-fA-F]{6}$/.test(x.color)) i.color = x.color;
       if (i.url) i.url = moved(i.url);
       i.active = x.active === true;
+      i.sound = x.sound === true;
       i.locked = x.locked === true;
       out.push(i);
     }
@@ -594,7 +618,9 @@ function subscribe() {
   if (DESIGNER) return;
   allItems().forEach(function (i) {
     var did = i.devId || activeDevId;
-    if (/^A\d+$/.test(i.ch)) sendTo(did, 'R ' + i.ch);
+    chansOf(i).forEach(function (c) {
+      if (/^A\d+$/.test(c)) sendTo(did, 'R ' + c);
+    });
   });
 }
 function connectDev(d) {
@@ -628,9 +654,11 @@ function connectDev(d) {
     renderDevs();
     if (d.id === devices[0].id) sock.send('GET_LAYOUT');
     allItems().filter(function (i) {
-      return (i.devId || activeDevId) === d.id && /^A\d+$/.test(i.ch);
+      return (i.devId || activeDevId) === d.id;
     }).forEach(function (i) {
-      return sendTo(d.id, 'R ' + i.ch);
+      return chansOf(i).forEach(function (c) {
+        if (/^A\d+$/.test(c)) sendTo(d.id, 'R ' + c);
+      });
     });
     for (var k in outputs) {
       var idx = k.indexOf('::');
@@ -646,6 +674,11 @@ function connectDev(d) {
         obj = parseLayout(JSON.parse(text.slice(7)));
       } catch (err) {}
       if (obj) apply(obj);
+      return;
+    }
+    var msg = text.match(/^(MSG\d)=([\s\S]*)$/);
+    if (msg) {
+      receiveText(msg[1], msg[2], d.id);
       return;
     }
     var m = text.match(/^(\w+)=(-?[\d.]+)$/);
@@ -672,6 +705,7 @@ function connect() {
 function output(ch, v, devId) {
   if (DESIGNER) {
     if (!editing) {
+      if (/^D\d+$/.test(ch)) delete values[keyOf(devId, ch)];
       outputs[keyOf(devId, ch)] = v;
       refresh();
     }
@@ -680,16 +714,89 @@ function output(ch, v, devId) {
   var did = devId || activeDevId;
   devLastSeen[did] = Date.now();
   var k = keyOf(did, ch);
-  if (!/^(JX|JY|DIR)$/.test(ch)) {
+  if (/^D\d+$/.test(ch)) delete values[k]; // the user's choice replaces a timer's state
+  // text and motion are one-time commands and are not resent after a reconnect
+  if (!/^(JX|JY|DIR|T\d)$/.test(ch)) {
     outputs[k] = v;
     store.set('outputs', outputs);
   }
   sendTo(did, ch + '=' + v);
   refresh();
 }
+var forget = function forget(k) {
+  if (k in outputs) {
+    delete outputs[k];
+    store.set('outputs', outputs);
+  }
+};
+var messages = store.get('messages', {});
+function receiveText(ch, text, devId) {
+  var k = keyOf(devId, ch),
+    list = messages[k] || (messages[k] = []);
+  list.unshift([Date.now(), text.slice(0, 200)]);
+  if (list.length > 20) list.pop();
+  if (!demo) store.set('messages', messages);
+  refresh();
+}
+function startTimer(i, did, secs) {
+  var w = 'W' + i.ch.slice(1);
+  if (DESIGNER && editing) return;
+  forget(keyOf(did, 'D' + i.ch.slice(1)));
+  values[keyOf(did, 'D' + i.ch.slice(1))] = secs > 0 ? 1 : 0;
+  values[keyOf(did, w)] = secs; // shown at once; the board then reports what is left
+  if (!demo) sendTo(did, w + '=' + secs);
+  refresh();
+}
+/* without a board (demo and designer) the countdown runs here */
+function demoTimers() {
+  for (var k in values) {
+    var m = k.match(/^(.*)::W(\d+)$/);
+    if (m && values[k] > 0 && ! --values[k]) values[m[1] + '::D' + m[2]] = 0;
+  }
+}
+var muted = {};
+var audio = null;
+function beep() {
+  var A = window.AudioContext || window.webkitAudioContext;
+  if (!A) return;
+  if (!audio) audio = new A();
+  if (audio.state === 'suspended' && audio.resume) audio.resume();
+  var o = audio.createOscillator(),
+    g = audio.createGain();
+  o.type = 'square';
+  o.frequency.value = 880;
+  g.gain.value = .25;
+  o.connect(g);
+  g.connect(audio.destination);
+  o.start(0);
+  o.stop(audio.currentTime + .4);
+}
+/* alarms sound whichever page is open; touching the alarm silences it until the value drops */
+function soundAlarms() {
+  if (DESIGNER && editing) return;
+  var loud = false;
+  allItems().forEach(function (i) {
+    if (i.type !== 'alarm' || !i.sound) return;
+    var v = valFor(i.devId || activeDevId, i.ch);
+    if (v === null || v <= i.limit) delete muted[i.id];else if (!muted[i.id]) loud = true;
+  });
+  if (loud) beep();
+}
 function receive(ch, v, devId) {
   var did = devId || activeDevId;
   var k = keyOf(did, ch);
+  // the board reports an output only when it changed it itself (a timer ended)
+  if (/^D\d+$/.test(ch)) {
+    forget(k);
+    values[k] = v;
+    refresh();
+    return;
+  }
+  if (/^W\d+$/.test(ch)) {
+    values[k] = v;
+    refresh();
+    return;
+  }
   values[k] = v;
   var a = hist[k] || (hist[k] = []),
     now = Date.now();
@@ -992,6 +1099,61 @@ function arc(i, setter) {
   });
   return box;
 }
+function drawMulti(cv, i, series, colors, range) {
+  var _ref;
+  var W = cv.width = cv.clientWidth,
+    H = cv.height = cv.clientHeight,
+    g = cv.getContext('2d');
+  if (!W || !H) return;
+  var now = Date.now(),
+    did = i.devId || activeDevId;
+  var lines = series.map(function (p) {
+    return (hist[keyOf(did, p[1])] || hist[p[1]] || []).filter(function (q) {
+      return q[0] >= now - range;
+    });
+  });
+  var all = (_ref = []).concat.apply(_ref, _toConsumableArray(lines)).map(function (q) {
+      return q[1];
+    }),
+    lo = _callSpread(Math.min, Math, [+i.min].concat(_toConsumableArray(all))),
+    hi = _callSpread(Math.max, Math, [+i.max].concat(_toConsumableArray(all)));
+  var X = function X(t) {
+      return 30 + (t - (now - range)) / range * (W - 40);
+    },
+    Y = function Y(v) {
+      return H - 18 - (v - lo) / (hi - lo || 1) * (H - 26);
+    };
+  g.font = '11px sans-serif';
+  g.strokeStyle = '#ffffff15';
+  g.fillStyle = '#8b98bd';
+  for (var k = 0; k <= 4; k++) {
+    var v = lo + (hi - lo) * k / 4;
+    g.beginPath();
+    g.moveTo(30, Y(v));
+    g.lineTo(W - 10, Y(v));
+    g.stroke();
+    g.fillText(Math.round(v), 4, Y(v) + 4);
+  }
+  for (var _k2 = 0; _k2 <= 4; _k2++) {
+    var t = now - range + range * _k2 / 4;
+    g.fillText(new Date(t).toLocaleTimeString('en-GB').slice(0, 5), Math.min(X(t), W - 32), H - 4);
+  }
+  lines.forEach(function (data, n) {
+    if (!data.length) return;
+    g.beginPath();
+    data.forEach(function (q, k) {
+      return g[k ? 'lineTo' : 'moveTo'](X(q[0]), Y(q[1]));
+    });
+    g.strokeStyle = colors[n];
+    g.lineWidth = 2.5;
+    g.stroke();
+    var last = data[data.length - 1];
+    g.beginPath();
+    g.arc(X(last[0]), Y(last[1]), 4, 0, 7);
+    g.fillStyle = colors[n];
+    g.fill();
+  });
+}
 function drawChart(cv, i, range) {
   var W = cv.width = cv.clientWidth,
     H = cv.height = cv.clientHeight,
@@ -1025,8 +1187,8 @@ function drawChart(cv, i, range) {
     g.stroke();
     g.fillText(Math.round(v), 4, Y(v) + 4);
   }
-  for (var _k2 = 0; _k2 <= 4; _k2++) {
-    var t = now - range + range * _k2 / 4;
+  for (var _k3 = 0; _k3 <= 4; _k3++) {
+    var t = now - range + range * _k3 / 4;
     g.fillText(new Date(t).toLocaleTimeString('en-GB').slice(0, 5), Math.min(X(t), W - 32), H - 4);
   }
   if (!data.length) return;
@@ -1359,6 +1521,161 @@ function body(i) {
         b.append(_n4);
         break;
       }
+    case 'entry':
+      {
+        var text = i.style === 'text',
+          _r = h('input', {
+            type: text ? 'text' : 'number',
+            maxLength: 100,
+            value: store.get('in_' + i.id, ''),
+            placeholder: text ? 'اكتب نصاً' : 'اكتب رقماً'
+          }),
+          ok = h('button', {
+            textContent: 'إرسال'
+          });
+        var go = function go() {
+          var v = _r.value.trim();
+          if (!v || DESIGNER && editing) return;
+          store.set('in_' + i.id, v);
+          output(i.ch, v, did);
+          _r.blur();
+          ok.textContent = '✓';
+          setTimeout(function () {
+            return ok.textContent = 'إرسال';
+          }, 1000);
+        };
+        ok.onclick = go;
+        _r.onkeydown = function (e) {
+          if (e.keyCode === 13) go();
+        };
+        b.append(h('div', {
+          className: 'entrybox'
+        }, _r, ok));
+        break;
+      }
+    case 'msg':
+      {
+        var list = h('div', {
+          className: 'msglist'
+        });
+        list.style.height = Math.max(40, i.h - 55) + 'px';
+        var shown = null;
+        updaters.push(function () {
+          var m = messages[keyOf(did, i.ch)] || [],
+            mark = m.length ? m.length + ' ' + m[0][0] + m[0][1] : '';
+          if (mark === shown) return;
+          shown = mark;
+          _callSpread(list.replaceChildren, list, _toConsumableArray(m.length ? m.map(function (x) {
+            return h('div', {}, h('small', {
+              textContent: new Date(x[0]).toLocaleTimeString('en-GB')
+            }), h('span', {
+              dir: 'auto',
+              textContent: x[1]
+            }));
+          }) : [h('div', {
+            textContent: 'لا توجد رسائل بعد'
+          })]));
+        });
+        b.append(list);
+        break;
+      }
+    case 'timer':
+      {
+        var _saved = store.get('tm_' + i.id, i.secs),
+          _n5 = h('div', {
+            className: 'big'
+          }),
+          min = h('input', {
+            type: 'number',
+            min: 0,
+            max: 1440,
+            value: Math.floor(_saved / 60)
+          }),
+          sec = h('input', {
+            type: 'number',
+            min: 0,
+            max: 59,
+            value: _saved % 60
+          }),
+          _t3 = h('button');
+        var left = function left() {
+            return vOf('W' + i.ch.slice(1)) || 0;
+          },
+          two = function two(x) {
+            return ('0' + x).slice(-2);
+          };
+        _t3.onclick = function () {
+          if (left() > 0) {
+            startTimer(i, did, 0);
+            return;
+          }
+          var s = Math.max(0, Math.min(86400, Math.round((+min.value || 0) * 60 + (+sec.value || 0))));
+          if (!s) return;
+          store.set('tm_' + i.id, s);
+          startTimer(i, did, s);
+        };
+        updaters.push(function () {
+          var s = left();
+          _n5.textContent = two(Math.floor(s / 60)) + ':' + two(s % 60);
+          _t3.textContent = s > 0 ? 'إيقاف' : 'ابدأ';
+        });
+        b.append(_n5, h('div', {
+          className: 'timebox'
+        }, min, h('span', {
+          textContent: 'د'
+        }), sec, h('span', {
+          textContent: 'ث'
+        })), _t3);
+        break;
+      }
+    case 'multi':
+      {
+        var range = 36e5;
+        var series = parts(i.opts, DEFAULT_SERIES).slice(0, 3),
+          colors = [i.color, '#4ade80', '#fbbf24'],
+          cv = h('canvas'),
+          bar = h('div', {
+            className: 'rg'
+          }),
+          legend = h('div', {
+            className: 'legend'
+          });
+        var values_ = series.map(function (p, n) {
+          var v = h('b'),
+            e = h('span', {}, h('i'), h('span', {
+              textContent: p[0]
+            }), v);
+          e.firstChild.style.background = colors[n];
+          legend.append(e);
+          return v;
+        });
+        [['5m', 3e5], ['15m', 9e5], ['1h', 36e5], ['6h', 216e5], ['24h', 864e5]].forEach(function (_ref2) {
+          var _ref3 = _slicedToArray(_ref2, 2),
+            name = _ref3[0],
+            r = _ref3[1];
+          var t = h('button', {
+            textContent: name,
+            className: r === range ? 'on' : ''
+          });
+          t.onclick = function () {
+            range = r;
+            _toConsumableArray(bar.children).forEach(function (c) {
+              return c.classList.toggle('on', c === t);
+            });
+            refresh();
+          };
+          bar.append(t);
+        });
+        cv.style.height = Math.max(60, i.h - 120) + 'px';
+        updaters.push(function () {
+          values_.forEach(function (v, n) {
+            return v.textContent = fmt(vOf(series[n][1]));
+          });
+          drawMulti(cv, i, series, colors, range);
+        });
+        b.append(legend, cv, bar);
+        break;
+      }
     case 'led':
       {
         var l = h('div', {
@@ -1372,7 +1689,7 @@ function body(i) {
       }
     case 'alarm':
       {
-        var _n5 = h('div', {
+        var _n6 = h('div', {
           className: 'big',
           textContent: "> ".concat(i.limit, " ").concat(i.unit)
         });
@@ -1382,49 +1699,52 @@ function body(i) {
           if (r && !b.dataset.r) if (navigator.vibrate) navigator.vibrate(400);
           b.dataset.r = r ? '1' : '';
         });
-        b.append(_n5);
+        _n6.onclick = function () {
+          muted[i.id] = true;
+        };
+        b.append(_n6);
         break;
       }
     case 'data':
       {
-        var _t3 = h('button', {
+        var _t4 = h('button', {
           textContent: 'عرض السجل ‹'
         });
-        _t3.onclick = function () {
+        _t4.onclick = function () {
           return showData(i);
         };
-        b.append(_t3);
+        b.append(_t4);
         break;
       }
     case 'chart':
       {
-        var range = 36e5;
-        var cv = h('canvas'),
-          bar = h('div', {
+        var _range = 36e5;
+        var _cv = h('canvas'),
+          _bar = h('div', {
             className: 'rg'
           });
-        [['5m', 3e5], ['15m', 9e5], ['1h', 36e5], ['6h', 216e5], ['24h', 864e5]].forEach(function (_ref) {
-          var _ref2 = _slicedToArray(_ref, 2),
-            n = _ref2[0],
-            r = _ref2[1];
+        [['5m', 3e5], ['15m', 9e5], ['1h', 36e5], ['6h', 216e5], ['24h', 864e5]].forEach(function (_ref4) {
+          var _ref5 = _slicedToArray(_ref4, 2),
+            n = _ref5[0],
+            r = _ref5[1];
           var t = h('button', {
             textContent: n,
-            className: r === range ? 'on' : ''
+            className: r === _range ? 'on' : ''
           });
           t.onclick = function () {
-            range = r;
-            _toConsumableArray(bar.children).forEach(function (c) {
+            _range = r;
+            _toConsumableArray(_bar.children).forEach(function (c) {
               return c.classList.toggle('on', c === t);
             });
             refresh();
           };
-          bar.append(t);
+          _bar.append(t);
         });
-        cv.style.height = Math.max(60, i.h - 90) + 'px';
+        _cv.style.height = Math.max(60, i.h - 90) + 'px';
         updaters.push(function () {
-          return drawChart(cv, i, range);
+          return drawChart(_cv, i, _range);
         });
-        b.append(cv, bar);
+        b.append(_cv, _bar);
         break;
       }
     case 'list':
@@ -1457,15 +1777,15 @@ function body(i) {
       break;
     case 'schedule':
       {
-        var _t4 = h('button');
+        var _t5 = h('button');
         var show = function show() {
-          return _t4.textContent = i.active ? "".concat(i.on, " \u2190 ").concat(i.off) : 'غير مفعّلة';
+          return _t5.textContent = i.active ? "".concat(i.on, " \u2190 ").concat(i.off) : 'غير مفعّلة';
         };
-        _t4.onclick = function () {
+        _t5.onclick = function () {
           if (DESIGNER && editing) props(i);
         };
         show();
-        b.append(_t4);
+        b.append(_t5);
         break;
       }
   }
@@ -1976,7 +2296,7 @@ function props(i) {
     f.ch = chSel;
     rows.push(field('القناة', f.ch));
   }
-  if (['gauge', 'knob', 'bar', 'slider', 'chart', 'servo', 'tank'].includes(i.type)) rows.push(input('min', 'أدنى قيمة', 'number'), input('max', 'أعلى قيمة', 'number'));
+  if (['gauge', 'knob', 'bar', 'slider', 'chart', 'servo', 'tank', 'multi'].includes(i.type)) rows.push(input('min', 'أدنى قيمة', 'number'), input('max', 'أعلى قيمة', 'number'));
   if (['gauge', 'knob', 'bar', 'value', 'alarm'].includes(i.type)) rows.push(input('unit', 'الوحدة'));
   var choose = function choose(k, label, options) {
     f[k] = _callSpread(h, void 0, ['select', {}].concat(_toConsumableArray(options.map(function (o) {
@@ -2002,7 +2322,24 @@ function props(i) {
     }), f.opts);
   }
   if (i.type === 'camera') rows.push(input('url', 'عنوان البث'));
-  if (i.type === 'alarm') rows.push(input('limit', 'حد الإنذار', 'number'));
+  if (i.type === 'multi') {
+    f.opts = h('textarea', {
+      rows: 3,
+      value: i.opts || DEFAULT_SERIES
+    });
+    rows.push(h('div', {
+      textContent: 'حتى ثلاث قنوات، سطر لكل منها: الاسم,القناة'
+    }), f.opts);
+  }
+  if (i.type === 'timer') rows.push(input('secs', 'المدة الافتراضية (ثانية)', 'number'));
+  if (i.type === 'alarm') {
+    rows.push(input('limit', 'حد الإنذار', 'number'));
+    f.sound = h('input', {
+      type: 'checkbox',
+      checked: !!i.sound
+    });
+    rows.push(field('صوت (المس الإنذار لإسكاته)', f.sound));
+  }
   if (i.type === 'schedule') {
     rows.push(input('on', 'وقت التشغيل', 'time'), input('off', 'وقت الإطفاء', 'time'));
     f.active = h('input', {
@@ -2371,12 +2708,12 @@ function openDevicesDlg() {
           if (k.startsWith(removed.id + '::')) delete outputs[k];
         }
         for (var _i0 = 0, _Object$keys5 = Object.keys(hist); _i0 < _Object$keys5.length; _i0++) {
-          var _k3 = _Object$keys5[_i0];
-          if (_k3.startsWith(removed.id + '::')) delete hist[_k3];
+          var _k4 = _Object$keys5[_i0];
+          if (_k4.startsWith(removed.id + '::')) delete hist[_k4];
         }
         for (var _i1 = 0, _Object$keys6 = Object.keys(values); _i1 < _Object$keys6.length; _i1++) {
-          var _k4 = _Object$keys6[_i1];
-          if (_k4.startsWith(removed.id + '::')) delete values[_k4];
+          var _k5 = _Object$keys6[_i1];
+          if (_k5.startsWith(removed.id + '::')) delete values[_k5];
         }
         store.set('outputs', outputs);
         if (!demo) store.set('history', hist);
@@ -2529,6 +2866,8 @@ function tick() {
       output(i.ch, want, did);
     }
   });
+  if (demo) demoTimers();
+  soundAlarms();
   if (demo) {
     var t = Date.now() / 8000;
     devices.forEach(function (d, idx) {
@@ -2539,6 +2878,9 @@ function tick() {
       return /^A\d+$/.test(i.ch);
     }).forEach(function (i) {
       return receive(i.ch, Math.round(50 + 40 * Math.sin(t)), i.devId || activeDevId);
+    });
+    allItems().forEach(function (i) {
+      if (i.type === 'msg' && !messages[keyOf(i.devId, i.ch)]) receiveText(i.ch, 'مثال: رسالة من اللوحة', i.devId || activeDevId);
     });
   }
 }

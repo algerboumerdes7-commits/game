@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WebView web = new WebView(this);
         WebSettings s = web.getSettings();
+        s.setMediaPlaybackRequiresUserGesture(false); // alarm sound
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         web.setWebChromeClient(new WebChromeClient());
