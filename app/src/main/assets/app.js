@@ -74,8 +74,9 @@ var BOARDS = {
   },
   esp8266: {
     label: 'ESP8266',
-    out: ['D1', 'D2', 'D5', 'D6', 'D7'],
-    pwm: ['P1', 'P2', 'P5', 'P6', 'P7'],
+    // D4 is also the built-in LED and the DHT11; D0 has no PWM
+    out: ['D1', 'D2', 'D5', 'D6', 'D7', 'D0', 'D3', 'D4', 'D8'],
+    pwm: ['P1', 'P2', 'P5', 'P6', 'P7', 'P3', 'P4', 'P8'],
     in: ['TEMP', 'HUM', 'A0'],
     pwmMax: 1023,
     adcMax: 1023
@@ -163,7 +164,7 @@ function chList(b, type) {
   if (type === 'switch' || type === 'push' || type === 'schedule') return s.out;
   if (type === 'slider' || type === 'fan') return s.pwm;
   if (type === 'servo') return s.out.filter(function (c) {
-    return !(b === 'esp32cam' && c === 'D4');
+    return !(b === 'esp32cam' && c === 'D4') && !(b === 'esp8266' && c === 'D0');
   }).map(function (c) {
     return 'S' + c.slice(1);
   });
@@ -2244,7 +2245,7 @@ function pinsOf(i, board) {
       return /^[DPS]\d+$/.test(c) ? use(kind, [label(c)]) : [];
     };
   var reads = function reads(c) {
-    return /^A\d+$/.test(c) ? use('input', [esp32 ? c.slice(1) : c]) : [];
+    return /^A\d+$/.test(c) ? use('input', [esp32 ? c.slice(1) : c]) : !esp32 && (c === 'TEMP' || c === 'HUM') ? use('dht', ['D4']) : [];
   };
   if (i.type === 'joystick' || i.type === 'dpad') return use('motor', cam ? [13, 15, 14, 2] : esp32 ? [16, 17, 18, 19] : ['D1', 'D2', 'D5', 'D6']);
   if (i.type === 'rgb') return use('rgb', cam ? [14, 15, 13] : esp32 ? [25, 32, 33] : ['D7', 'D6', 'D8']);
@@ -2280,10 +2281,24 @@ function pinConflicts() {
       return '«' + u.name + '»';
     }).filter(function (n, k, a) {
       return a.indexOf(n) === k;
-    }).join(' و ')));
+    }).join(' و ')).concat(s.uses.some(function (u) {
+      return u.kind === 'dht';
+    }) ? ' (حساس DHT11)' : ''));
   };
   for (var key in seen) {
     _loop7();
+  }
+  /* pins of the ESP8266 that can stop it from starting */
+  for (var _key2 in seen) {
+    var s = seen[_key2],
+      risk = {
+        D3: 'منخفضاً',
+        D4: 'منخفضاً',
+        D8: 'عالياً'
+      }[s.pin];
+    if (risk && s.uses.some(function (u) {
+      return u.kind !== 'dht';
+    })) found.push("".concat(s.dev, " \xB7 ").concat(s.pin, ": \u064A\u062C\u0628 \u0623\u0644\u0627 \u064A\u0643\u0648\u0646 ").concat(risk, " \u0639\u0646\u062F \u0627\u0644\u0625\u0642\u0644\u0627\u0639"));
   }
   return found;
 }
@@ -2581,8 +2596,8 @@ function open_() {
   c.onclick = function () {
     return d.close();
   };
-  for (var _len2 = arguments.length, nodes = new Array(_len2), _key2 = 0; _key2 < _len2; _key2++) {
-    nodes[_key2] = arguments[_key2];
+  for (var _len2 = arguments.length, nodes = new Array(_len2), _key3 = 0; _key3 < _len2; _key3++) {
+    nodes[_key3] = arguments[_key3];
   }
   d.replaceChildren.apply(d, nodes.concat([c]));
   if (!d.open) d.showModal();

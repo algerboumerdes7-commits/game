@@ -167,8 +167,9 @@ const BOARDS={
  },
  esp8266:{
   label:'ESP8266',
-  out:['D1','D2','D5','D6','D7'],
-  pwm:['P1','P2','P5','P6','P7'],
+  // D4 is also the built-in LED and the DHT11; D0 has no PWM
+  out:['D1','D2','D5','D6','D7','D0','D3','D4','D8'],
+  pwm:['P1','P2','P5','P6','P7','P3','P4','P8'],
   in:['TEMP','HUM','A0'],
   pwmMax:1023,adcMax:1023
  }
@@ -206,7 +207,7 @@ function chList(b,type){
  const s=boardSpecFor(b);
  if(type==='switch'||type==='push'||type==='schedule')return s.out;
  if(type==='slider'||type==='fan')return s.pwm;
- if(type==='servo')return s.out.filter(c=>!(b==='esp32cam'&&c==='D4')).map(c=>'S'+c.slice(1));
+ if(type==='servo')return s.out.filter(c=>!(b==='esp32cam'&&c==='D4')&&!(b==='esp8266'&&c==='D0')).map(c=>'S'+c.slice(1));
  if(type==='knob')return b==='esp32cam'?s.pwm:['HSET',...s.pwm];
  if(type==='joystick')return['JOY'];
  if(type==='dpad')return['DIR'];
@@ -811,7 +812,7 @@ function setView(v){view=v;zoom=null;$('screen').scrollTop=0;fit();refresh()}
 function pinsOf(i,board){
  const cam=board==='esp32cam',esp32=board!=='esp8266',use=(kind,list)=>list.map(p=>[esp32?'GPIO'+p:p,kind]);
  const label=c=>esp32?c.slice(1):'D'+c.slice(1),one=(c,kind)=>/^[DPS]\d+$/.test(c)?use(kind,[label(c)]):[];
- const reads=c=>/^A\d+$/.test(c)?use('input',[esp32?c.slice(1):c]):[];
+ const reads=c=>/^A\d+$/.test(c)?use('input',[esp32?c.slice(1):c]):!esp32&&(c==='TEMP'||c==='HUM')?use('dht',['D4']):[];
  if(i.type==='joystick'||i.type==='dpad')return use('motor',cam?[13,15,14,2]:esp32?[16,17,18,19]:['D1','D2','D5','D6']);
  if(i.type==='rgb')return use('rgb',cam?[14,15,13]:esp32?[25,32,33]:['D7','D6','D8']);
  if(i.ch==='HSET'&&i.type==='knob')return use('humid',[esp32?27:'D0']);
@@ -825,7 +826,10 @@ function pinConflicts(){
  allItems().forEach(i=>{const d=getDev(i.devId||activeDevId);pinsOf(i,d.board).forEach(p=>{
   const key=d.id+' '+p[0],list=seen[key]||(seen[key]={pin:p[0],dev:d.name,uses:[]});list.uses.push({kind:p[1],name:i.name})})});
  for(const key in seen){const s=seen[key];if(s.uses.some(u=>u.kind!==s.uses[0].kind))
-  found.push(`${s.dev} · ${s.pin}: ${s.uses.map(u=>'«'+u.name+'»').filter((n,k,a)=>a.indexOf(n)===k).join(' و ')}`)}
+  found.push(`${s.dev} · ${s.pin}: ${s.uses.map(u=>'«'+u.name+'»').filter((n,k,a)=>a.indexOf(n)===k).join(' و ')}${s.uses.some(u=>u.kind==='dht')?' (حساس DHT11)':''}`)}
+ /* pins of the ESP8266 that can stop it from starting */
+ for(const key in seen){const s=seen[key],risk={D3:'منخفضاً',D4:'منخفضاً',D8:'عالياً'}[s.pin];
+  if(risk&&s.uses.some(u=>u.kind!=='dht'))found.push(`${s.dev} · ${s.pin}: يجب ألا يكون ${risk} عند الإقلاع`)}
  return found;
 }
 let dismissed='';

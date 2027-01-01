@@ -10,12 +10,13 @@ const char *LAYOUT_FILE = "/layout.json";
 
 const char *SSID = "SmartHome";        // the hotspot name
 const char *PASSWORD = "12345678";   // the hotspot password; change both
-// Pins are GPIO numbers; the app uses the NodeMCU labels D1 D2 D5 D6 D7.
-const int DHT_PIN = 2;               // D4: DHT11 data pin
+// Pins are GPIO numbers; the app uses the NodeMCU labels D0..D8.
+// D3 and D4 must not be pulled low at power-up, D8 must not be pulled high.
+const int DHT_PIN = 2;               // D4: DHT11 data pin, shared with the built-in LED
 const int HUMIDIFIER_PIN = 16;       // D0: on while humidity is below the target
 
 struct Pin { int label; int gpio; };
-const Pin PINS[] = {{1, 5}, {2, 4}, {5, 14}, {6, 12}, {7, 13}};
+const Pin PINS[] = {{0, 16}, {1, 5}, {2, 4}, {3, 0}, {4, 2}, {5, 14}, {6, 12}, {7, 13}, {8, 15}};
 
 // The phone's hotspot is the network. The first board is .10; give each extra board .11, .12 ...
 IPAddress MY_IP(192, 168, 43, 10), GATEWAY(192, 168, 43, 1), MASK(255, 255, 255, 0);
@@ -36,6 +37,10 @@ Servo servos[9];
 unsigned long offAt[9];             // countdown timers, one for each output
 bool timing[9];
 unsigned long lastTimer = 0;
+bool dhtOff = false;                 // D4 was taken as an output; RST brings the sensor back
+
+// The built-in LED on D4 lights when the pin is low, so D4 is inverted: "on" means lit.
+void switchPin(int n, int gpio, bool on) { digitalWrite(gpio, (n == 4 ? !on : on) ? HIGH : LOW); }
 
 void report(const String &key, float value) {
   String m = key + "=" + String(value, 1);
@@ -112,10 +117,12 @@ void handle(const String &m) {
   int gpio = gpioFor(key.substring(1).toInt());
   if (gpio < 0) return;
   int n = key.substring(1).toInt();
+  if (n == 4) dhtOff = true;
+  if (n == 0) target = -1;                  // a manual command takes D0 from the humidifier
   if (key[0] == 'W') {                      // on for this many seconds; 0 stops now
     if (servos[n].attached()) servos[n].detach();
     pinMode(gpio, OUTPUT);
-    digitalWrite(gpio, value > 0 ? HIGH : LOW);
+    switchPin(n, gpio, value > 0);
     timing[n] = value > 0;
     offAt[n] = millis() + value * 1000UL;
     report("W" + String(n), value > 0 ? value : 0);
@@ -126,8 +133,12 @@ void handle(const String &m) {
     if (!servos[n].attached()) servos[n].attach(gpio);
     servos[n].write(constrain(value, 0, 180));
   }
-  if (key[0] == 'D') { if (servos[n].attached()) servos[n].detach(); pinMode(gpio, OUTPUT); digitalWrite(gpio, value ? HIGH : LOW); }
-  if (key[0] == 'P') { analogWrite(gpio, constrain(value, 0, 1023)); }
+  if (key[0] == 'D') { if (servos[n].attached()) servos[n].detach(); pinMode(gpio, OUTPUT); switchPin(n, gpio, value != 0); }
+  if (key[0] == 'P') {
+    int v = constrain(value, 0, 1023);
+    pinMode(gpio, OUTPUT);
+    analogWrite(gpio, n == 4 ? 1023 - v : v);
+  }
 }
 
 // The layout is sent by designer.html and read by the app.
@@ -182,7 +193,7 @@ void runTimers() {
     long left = (long)(offAt[p.label] - millis());
     if (left <= 0) {
       timing[p.label] = false;
-      digitalWrite(p.gpio, LOW);
+      switchPin(p.label, p.gpio, false);
       report("D" + String(p.label), 0);
       left = 0;
     }
@@ -198,7 +209,8 @@ void loop() {
   runTimers();
   if (millis() - last < 2000) return;
   last = millis();
-  float t = dht.readTemperature(), h = dht.readHumidity();
+  float t = dhtOff ? NAN : dht.readTemperature();
+  float h = dhtOff ? NAN : dht.readHumidity();
   if (!isnan(t)) report("TEMP", t);
   if (!isnan(h)) report("HUM", h);
   if (target >= 0) digitalWrite(HUMIDIFIER_PIN, !isnan(h) && h < target ? HIGH : LOW);
