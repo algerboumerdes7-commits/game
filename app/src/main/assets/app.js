@@ -373,7 +373,7 @@ function cleanItems(list) {
       var x = _step2.value;
       if (!x || !Object.prototype.hasOwnProperty.call(TYPES, x.type)) return null;
       var i = mk(x.type, 0, 0);
-      for (var _i = 0, _arr = ['id', 'x', 'y', 'w', 'h', 'min', 'max', 'limit', 'secs']; _i < _arr.length; _i++) {
+      for (var _i = 0, _arr = ['id', 'x', 'y', 'w', 'h', 'min', 'max', 'limit', 'secs', 'wheel', 'magnets']; _i < _arr.length; _i++) {
         var k = _arr[_i];
         if (typeof x[k] === 'number' && isFinite(x[k])) i[k] = x[k];
       }
@@ -636,8 +636,75 @@ function sendTo(devId, msg) {
 function send(msg) {
   sendTo(activeDevId, msg);
 }
+/* Wheel size and magnets of a board's speed sensor. The design sets them; a value typed on the
+   phone replaces them until the design's own values change. */
+var isSpeed = function isSpeed(i) {
+  return i.ch === 'RPM' || i.ch === 'SPEED';
+};
+var speedItems = function speedItems(did) {
+  return allItems().filter(function (i) {
+    return (i.devId || activeDevId) === did && isSpeed(i);
+  });
+};
+function speedCfg(did) {
+  var first = speedItems(did)[0] || {},
+    wheel = +first.wheel || 20,
+    magnets = +first.magnets || 1,
+    base = wheel + '/' + magnets,
+    own = store.get('spd_' + did, null);
+  return own && own.base === base ? own : {
+    wheel: wheel,
+    magnets: magnets,
+    base: base
+  };
+}
+function sendSpeed(did) {
+  if (DESIGNER || !speedItems(did).length) return;
+  var c = speedCfg(did);
+  sendTo(did, 'WHEEL=' + c.wheel);
+  sendTo(did, 'MAG=' + c.magnets);
+}
+var between = function between(v, min, max, other) {
+  var n = parseFloat(v);
+  return isFinite(n) ? Math.max(min, Math.min(max, n)) : other;
+};
+function speedDialog(did) {
+  var c = speedCfg(did),
+    wheel = h('input', {
+      type: 'number',
+      min: 1,
+      max: 1000,
+      step: 'any',
+      value: c.wheel
+    }),
+    mags = h('input', {
+      type: 'number',
+      min: 1,
+      max: 100,
+      step: 1,
+      value: c.magnets
+    }),
+    ok = h('button', {
+      textContent: 'حفظ'
+    });
+  ok.onclick = function () {
+    store.set('spd_' + did, {
+      wheel: between(wheel.value, 1, 1000, c.wheel),
+      magnets: Math.round(between(mags.value, 1, 100, c.magnets)),
+      base: c.base
+    });
+    sendSpeed(did);
+    $('dlg').close();
+  };
+  open_(h('h3', {
+    textContent: 'حساس السرعة'
+  }), field('قطر العجلة (سم)', wheel), field('عدد المغناطيسات', mags), ok);
+}
 function subscribe() {
   if (DESIGNER) return;
+  devices.forEach(function (d) {
+    return sendSpeed(d.id);
+  });
   allItems().forEach(function (i) {
     var did = i.devId || activeDevId;
     chansOf(i).forEach(function (c) {
@@ -681,6 +748,7 @@ function connectDev(d) {
         if (/^(A\d+|RPM|SPEED)$/.test(c)) sendTo(d.id, 'R ' + c);
       });
     });
+    sendSpeed(d.id);
     syncOutputs(d.id, true);
   };
   sock.onmessage = function (e) {
@@ -2364,6 +2432,16 @@ function render() {
       e.style.alignItems = 'center';
       e.append.apply(e, [title].concat(tags, [b]));
     } else _callSpread(e.append, e, [title].concat(_toConsumableArray(tags), _toConsumableArray(['panel', 'label'].includes(i.type) ? [] : [body(i)])));
+    if (!DESIGNER && isSpeed(i)) {
+      var set = h('button', {
+        className: 'spdset',
+        textContent: '⚙'
+      });
+      set.onclick = function () {
+        return speedDialog(i.devId || activeDevId);
+      };
+      e.append(set);
+    }
     if (editing) {
       var grip = h('div', {
         className: 'grip'
@@ -2607,6 +2685,46 @@ function field(label, el) {
     textContent: label
   }), el);
 }
+/* the two sensor fields, shown while the widget's channel is RPM or SPEED */
+function speedRows(i, chSel, devSel) {
+  var now = speedCfg(i.devId || activeDevId),
+    wheel = h('input', {
+      type: 'number',
+      min: 1,
+      max: 1000,
+      step: 'any',
+      value: +i.wheel || now.wheel
+    }),
+    mags = h('input', {
+      type: 'number',
+      min: 1,
+      max: 100,
+      step: 1,
+      value: +i.magnets || now.magnets
+    });
+  var box = h('div', {}, field('قطر العجلة (سم)', wheel), field('عدد المغناطيسات', mags));
+  var show = function show() {
+    box.hidden = !isSpeed({
+      ch: chSel.value
+    });
+  };
+  chSel.addEventListener('change', show);
+  devSel.addEventListener('change', show);
+  show();
+  return {
+    box: box,
+    save: function save() {
+      if (!isSpeed(i)) return;
+      var w = between(wheel.value, 1, 1000, 20),
+        m = Math.round(between(mags.value, 1, 100, 1));
+      /* one sensor per board, so its widgets share the values */
+      speedItems(i.devId).concat(i).forEach(function (x) {
+        x.wheel = w;
+        x.magnets = m;
+      });
+    }
+  };
+}
 function props(i) {
   var t = TYPES[i.type],
     f = {};
@@ -2651,6 +2769,8 @@ function props(i) {
     f.ch = chSel;
     rows.push(field('القناة', f.ch));
   }
+  var speed = t[4] ? speedRows(i, chSel, devSel) : null;
+  if (speed) rows.push(speed.box);
   if (['gauge', 'knob', 'bar', 'slider', 'chart', 'servo', 'tank', 'multi'].includes(i.type)) rows.push(input('min', 'أدنى قيمة', 'number'), input('max', 'أعلى قيمة', 'number'));
   if (['gauge', 'knob', 'bar', 'value', 'alarm'].includes(i.type)) rows.push(input('unit', 'الوحدة'));
   var choose = function choose(k, label, options) {
@@ -2767,6 +2887,7 @@ function props(i) {
     for (var k in f) i[k] = f[k].type === 'checkbox' ? f[k].checked : f[k].type === 'number' ? +f[k].value : f[k].value;
     i.devId = devSel.value;
     i.locked = lockChk.checked;
+    if (speed) speed.save();
     saveLayout();
     $('dlg').close();
     subscribe();

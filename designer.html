@@ -57,6 +57,7 @@ table{width:100%;border-collapse:collapse;text-align:center}td,th{border-bottom:
 #devs{display:flex;flex-wrap:wrap}
 .dev-pill{font-size:12px;padding:2px 8px;margin:0 3px;border-radius:999px}
 .dev-pill.ok{border-color:#4ade80;color:#4ade80}.dev-pill.bad{border-color:#ff4d5e;color:#ff4d5e}
+.w .spdset{position:absolute;top:4px;left:6px;padding:0 7px;margin:0;z-index:2}
 .w .devtag{position:absolute;top:6px;left:10px;font-size:11px;padding:1px 6px;border-radius:6px;background:rgba(15,23,42,.85);color:#94a3b8}
 .dev-row{display:flex;align-items:center;margin:6px 0;flex-wrap:wrap}.dev-row>*{margin:2px 3px}
 .w.locked{outline:1px solid rgba(251,191,36,.55)}
@@ -285,7 +286,7 @@ function cleanItems(list){
  for(const x of list){
   if(!x||!Object.prototype.hasOwnProperty.call(TYPES,x.type))return null;
   const i=mk(x.type,0,0);
-  for(const k of ['id','x','y','w','h','min','max','limit','secs'])if(typeof x[k]==='number'&&isFinite(x[k]))i[k]=x[k];
+  for(const k of ['id','x','y','w','h','min','max','limit','secs','wheel','magnets'])if(typeof x[k]==='number'&&isFinite(x[k]))i[k]=x[k];
   if(typeof x.devId==='string'&&x.devId)i.devId=x.devId.slice(0,16);
   for(const k of ['ch','name','unit','on','off','url','icon','style','opts','cam'])if(typeof x[k]==='string')i[k]=x[k].slice(0,k==='url'?200:k==='opts'?300:60);
   if(/^#[0-9a-fA-F]{6}$/.test(x.color))i.color=x.color;
@@ -393,8 +394,27 @@ function renderDevs(){
 function status(text,ok){renderDevs()}
 function sendTo(devId,msg){const s=sockets[devId];if(s&&s.readyState===1)s.send(msg)}
 function send(msg){sendTo(activeDevId,msg)}
+/* Wheel size and magnets of a board's speed sensor. The design sets them; a value typed on the
+   phone replaces them until the design's own values change. */
+const isSpeed=i=>i.ch==='RPM'||i.ch==='SPEED';
+const speedItems=did=>allItems().filter(i=>(i.devId||activeDevId)===did&&isSpeed(i));
+function speedCfg(did){
+ const first=speedItems(did)[0]||{},wheel=+first.wheel||20,magnets=+first.magnets||1,base=wheel+'/'+magnets,own=store.get('spd_'+did,null);
+ return own&&own.base===base?own:{wheel,magnets,base};
+}
+function sendSpeed(did){
+ if(DESIGNER||!speedItems(did).length)return;
+ const c=speedCfg(did);sendTo(did,'WHEEL='+c.wheel);sendTo(did,'MAG='+c.magnets);
+}
+const between=(v,min,max,other)=>{const n=parseFloat(v);return isFinite(n)?Math.max(min,Math.min(max,n)):other};
+function speedDialog(did){
+ const c=speedCfg(did),wheel=h('input',{type:'number',min:1,max:1000,step:'any',value:c.wheel}),mags=h('input',{type:'number',min:1,max:100,step:1,value:c.magnets}),ok=h('button',{textContent:'حفظ'});
+ ok.onclick=()=>{store.set('spd_'+did,{wheel:between(wheel.value,1,1000,c.wheel),magnets:Math.round(between(mags.value,1,100,c.magnets)),base:c.base});sendSpeed(did);$('dlg').close()};
+ open_(h('h3',{textContent:'حساس السرعة'}),field('قطر العجلة (سم)',wheel),field('عدد المغناطيسات',mags),ok);
+}
 function subscribe(){
  if(DESIGNER)return;
+ devices.forEach(d=>sendSpeed(d.id));
  allItems().forEach(i=>{const did=i.devId||activeDevId;chansOf(i).forEach(c=>{if(/^(A\d+|RPM|SPEED)$/.test(c))sendTo(did,'R '+c)})});
 }
 function connectDev(d){
@@ -409,6 +429,7 @@ function connectDev(d){
   devStatus[d.id]='متصل';renderDevs();
   if(d.id===devices[0].id)sock.send('GET_LAYOUT');
   allItems().filter(i=>(i.devId||activeDevId)===d.id).forEach(i=>chansOf(i).forEach(c=>{if(/^(A\d+|RPM|SPEED)$/.test(c))sendTo(d.id,'R '+c)}));
+  sendSpeed(d.id);
   syncOutputs(d.id,true);
  };
  sock.onmessage=e=>{
@@ -852,6 +873,7 @@ function render(){
   const tags=DESIGNER&&devices.length>1&&!['panel','label'].includes(i.type)?[h('span',{className:'devtag',textContent:dObj.name})]:[];
   if(i.type==='switch'&&i.h<110){const b=body(i);b.style.flex='0';e.classList.add('switch');e.style.alignItems='center';e.append(title,...tags,b)}
   else e.append(title,...tags,...(['panel','label'].includes(i.type)?[]:[body(i)]));
+  if(!DESIGNER&&isSpeed(i)){const set=h('button',{className:'spdset',textContent:'⚙'});set.onclick=()=>speedDialog(i.devId||activeDevId);e.append(set)}
   if(editing){const grip=h('div',{className:'grip'});e.append(grip);drag(e,grip,i,place)}
   return e}));
  paintGrid();fit();refresh();showConflicts();
@@ -924,6 +946,19 @@ function drag(e,grip,i,place){
 }
 function open_(...nodes){const d=$('dlg'),c=h('button',{textContent:'إغلاق'});c.onclick=()=>d.close();d.replaceChildren(...nodes,c);if(!d.open)d.showModal()}
 function field(label,el){return h('label',{},h('span',{textContent:label}),el)}
+/* the two sensor fields, shown while the widget's channel is RPM or SPEED */
+function speedRows(i,chSel,devSel){
+ const now=speedCfg(i.devId||activeDevId),wheel=h('input',{type:'number',min:1,max:1000,step:'any',value:+i.wheel||now.wheel}),mags=h('input',{type:'number',min:1,max:100,step:1,value:+i.magnets||now.magnets});
+ const box=h('div',{},field('قطر العجلة (سم)',wheel),field('عدد المغناطيسات',mags));
+ const show=()=>{box.hidden=!isSpeed({ch:chSel.value})};
+ chSel.addEventListener('change',show);devSel.addEventListener('change',show);show();
+ return{box,save(){
+  if(!isSpeed(i))return;
+  const w=between(wheel.value,1,1000,20),m=Math.round(between(mags.value,1,100,1));
+  /* one sensor per board, so its widgets share the values */
+  speedItems(i.devId).concat(i).forEach(x=>{x.wheel=w;x.magnets=m});
+ }};
+}
 function props(i){
  const t=TYPES[i.type],f={};const input=(k,label,type='text')=>{f[k]=h('input',{type,value:i[k]});return field(label,f[k])};
  const devSel=h('select',{},...devices.map(d=>h('option',{value:d.id,textContent:`${d.name} (${d.board.toUpperCase()})`})));
@@ -944,6 +979,7 @@ function props(i){
  };
  const rows=[input('name','الاسم'),field('اللوحة',devSel),input('color','اللون','color')];
  if(t[4]){f.ch=chSel;rows.push(field('القناة',f.ch))}
+ const speed=t[4]?speedRows(i,chSel,devSel):null;if(speed)rows.push(speed.box);
  if(['gauge','knob','bar','slider','chart','servo','tank','multi'].includes(i.type))rows.push(input('min','أدنى قيمة','number'),input('max','أعلى قيمة','number'));
  if(['gauge','knob','bar','value','alarm'].includes(i.type))rows.push(input('unit','الوحدة'));
  const choose=(k,label,options)=>{f[k]=h('select',{},...options.map(o=>h('option',{textContent:o[0],value:o[1]})));f[k].value=i[k]||'';rows.push(field(label,f[k]))};
@@ -972,6 +1008,7 @@ function props(i){
   }
   for(const k in f)i[k]=f[k].type==='checkbox'?f[k].checked:f[k].type==='number'?+f[k].value:f[k].value;
   i.devId=devSel.value;i.locked=lockChk.checked;
+  if(speed)speed.save();
   saveLayout();$('dlg').close();subscribe();render()};
  dup.onclick=()=>{const p=curPage(),copy=Object.assign({},i,{id:Date.now()+nextId++,x:Math.min(1200-i.w,i.x+20),y:i.y+20,locked:false});Object.assign(copy,freeSpot(copy,p.items));p.items.push(copy);saveLayout();$('dlg').close();render()};
  snapBtn.onclick=()=>{const s=v=>Math.round(v/20)*20,r={x:s(i.x),y:s(i.y),w:Math.max(100,s(i.w)),h:Math.max(50,s(i.h))};if(!fits(i,r,curPage().items)){warn.textContent='المحاذاة هنا تسبب تداخلاً';return}Object.assign(i,r);saveLayout();$('dlg').close();render()};

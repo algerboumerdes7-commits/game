@@ -15,9 +15,8 @@ const char *PASSWORD = "12345678";   // the hotspot password; change both
 const int DHT_PIN = 2;               // D4: DHT11 data pin, shared with the built-in LED
 const int HUMIDIFIER_PIN = 16;       // D0: on while humidity is below the target
 
-// Wheel speed: a Hall sensor (NJK-5002C) on D7 and a magnet on the wheel. Set these two:
-const float WHEEL_DIAMETER_CM = 20.0;   // outer diameter of your wheel
-const int MAGNETS = 1;                  // magnets on the wheel, equally spaced
+// Wheel speed: a Hall sensor (NJK-5002C) on D7 and a magnet on the wheel.
+// The wheel size and the number of magnets are set in the design or on the phone.
 const int SPEED_PIN = 13;               // D7
 
 struct Pin { int label; int gpio; };
@@ -50,6 +49,8 @@ void report(const String &key, float value) {
 }
 
 bool watchSpeed = false;                          // the design shows RPM or SPEED
+float wheelCm = 20.0;                             // outer diameter, sent by the app
+int magnets = 1;                                  // equally spaced, sent by the app
 volatile unsigned long lastPulse = 0, pulses = 0;
 unsigned long refPulse = 0, lastSpeed = 0;
 bool haveRef = false;
@@ -87,19 +88,19 @@ void runSpeed() {
   pulses = 0;
   interrupts();
   if (n) {
-    if (haveRef && at != refPulse) rpm = n * 60000000.0 / (at - refPulse) / MAGNETS;
+    if (haveRef && at != refPulse) rpm = n * 60000000.0 / (at - refPulse) / magnets;
     refPulse = at;
     haveRef = true;
   } else if (haveRef) {
     unsigned long quiet = micros() - refPulse;
     if (quiet > 5000000) { rpm = 0; haveRef = false; }      // stopped
     else if (quiet) {                                        // slowing down
-      float atMost = 60000000.0 / quiet / MAGNETS;
+      float atMost = 60000000.0 / quiet / magnets;
       if (atMost < rpm) rpm = atMost;
     }
   }
   report("RPM", rpm);
-  report("SPEED", rpm * 3.14159265 * WHEEL_DIAMETER_CM * 60 / 100000);   // km/h
+  report("SPEED", rpm * 3.14159265 * wheelCm * 60 / 100000);   // km/h
 }
 
 // The built-in LED on D4 lights when the pin is low, so D4 is inverted: "on" means lit.
@@ -167,7 +168,9 @@ void handle(const String &m) {
     onInput(key.substring(1).toInt(), m.substring(eq + 1));
     return;
   }
+  if (key == "WHEEL") { wheelCm = constrain(m.substring(eq + 1).toFloat(), 1.0f, 1000.0f); return; }
   int value = m.substring(eq + 1).toInt();
+  if (key == "MAG") { magnets = constrain(value, 1, 100); return; }
   if (key == "HSET") {                       // a negative target turns the humidifier off
     target = value;
     if (value < 0) digitalWrite(HUMIDIFIER_PIN, LOW);
