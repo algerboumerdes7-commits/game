@@ -50,8 +50,9 @@ var BOARDS = {
   esp32cam: {
     label: 'ESP32-CAM',
     // the free pins when no SD card is used; none of them can read analog values with WiFi on
-    out: ['D13', 'D14', 'D15', 'D2', 'D12'],
-    pwm: ['P13', 'P14', 'P15', 'P2', 'P12'],
+    // D4 is the on-board flash
+    out: ['D13', 'D14', 'D15', 'D2', 'D12', 'D4'],
+    pwm: ['P13', 'P14', 'P15', 'P2', 'P12', 'P4'],
     in: ['NONE'],
     pwmMax: 255,
     adcMax: 4095,
@@ -161,7 +162,9 @@ function chList(b, type) {
   var s = boardSpecFor(b);
   if (type === 'switch' || type === 'push' || type === 'schedule') return s.out;
   if (type === 'slider' || type === 'fan') return s.pwm;
-  if (type === 'servo') return s.out.map(function (c) {
+  if (type === 'servo') return s.out.filter(function (c) {
+    return !(b === 'esp32cam' && c === 'D4');
+  }).map(function (c) {
     return 'S' + c.slice(1);
   });
   if (type === 'knob') return b === 'esp32cam' ? s.pwm : ['HSET'].concat(_toConsumableArray(s.pwm));
@@ -909,7 +912,7 @@ function camSend(i, name, value, done) {
 function camApply(i, done) {
   var s = camSettings(i),
     names = Object.keys(s).filter(function (n) {
-      return n !== 'rotate';
+      return n !== 'rotate' && (n !== 'led' || s.led > 0);
     });
   var _next = function next(k) {
     if (k === names.length) {
@@ -997,7 +1000,10 @@ function camControls(i, refreshView, redraw) {
   reset.onclick = function () {
     store.set('cam_' + i.id, Object.assign({}, CAM_DEFAULTS));
     refreshView();
-    if (!DESIGNER) camApply(i, function () {});
+    if (!DESIGNER) {
+      camSend(i, 'led', 0, function () {});
+      camApply(i, function () {});
+    }
     redraw();
   };
   return [pick('الدقة', 'framesize', [['QVGA 320×240', 'qvga'], ['VGA 640×480', 'vga'], ['SVGA 800×600', 'svga'], ['XGA 1024×768', 'xga']]), pick('جودة الصورة', 'quality', [['منخفضة (أسرع)', 'low'], ['متوسطة', 'med'], ['عالية', 'high']]), slide('الإضاءة (الفلاش)', 'led', 0, 255), pick('تدوير الصورة', 'rotate', [['0°', 0], ['90°', 90], ['180°', 180], ['270°', 270]]), check('عكس أفقي', 'hmirror'), check('عكس رأسي', 'vflip'), slide('السطوع', 'brightness', -2, 2), slide('التباين', 'contrast', -2, 2), slide('تشبع الألوان', 'saturation', -2, 2), note, reset];

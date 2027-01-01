@@ -9,8 +9,9 @@ const BOARDS={
  esp32cam:{
   label:'ESP32-CAM',
   // the free pins when no SD card is used; none of them can read analog values with WiFi on
-  out:['D13','D14','D15','D2','D12'],
-  pwm:['P13','P14','P15','P2','P12'],
+  // D4 is the on-board flash
+  out:['D13','D14','D15','D2','D12','D4'],
+  pwm:['P13','P14','P15','P2','P12','P4'],
   in:['NONE'],
   pwmMax:255,adcMax:4095,port:82
  },
@@ -62,7 +63,7 @@ function chList(b,type){
  const s=boardSpecFor(b);
  if(type==='switch'||type==='push'||type==='schedule')return s.out;
  if(type==='slider'||type==='fan')return s.pwm;
- if(type==='servo')return s.out.map(c=>'S'+c.slice(1));
+ if(type==='servo')return s.out.filter(c=>!(b==='esp32cam'&&c==='D4')).map(c=>'S'+c.slice(1));
  if(type==='knob')return b==='esp32cam'?s.pwm:['HSET',...s.pwm];
  if(type==='joystick')return['JOY'];
  if(type==='dpad')return['DIR'];
@@ -373,7 +374,7 @@ function camSend(i,name,value,done){
  x.open('GET',camBase(i.url)+'/control?var='+name+'&val='+value);x.send();
 }
 function camApply(i,done){
- const s=camSettings(i),names=Object.keys(s).filter(n=>n!=='rotate');
+ const s=camSettings(i),names=Object.keys(s).filter(n=>n!=='rotate'&&(n!=='led'||s.led>0));
  const next=k=>{if(k===names.length){done(true);return}camSend(i,names[k],s[names[k]],ok=>ok?next(k+1):done(false))};
  next(0);
 }
@@ -395,7 +396,7 @@ function camControls(i,refreshView,redraw){
  const slide=(label,name,min,max)=>{const el=h('input',{type:'range',min,max,value:s[name]});el.onchange=()=>change(name,+el.value);return field(label,el)};
  const check=(label,name)=>{const el=h('input',{type:'checkbox',checked:!!s[name]});el.onchange=()=>change(name,el.checked?1:0);return field(label,el)};
  const reset=h('button',{textContent:'الإعدادات الافتراضية'});
- reset.onclick=()=>{store.set('cam_'+i.id,Object.assign({},CAM_DEFAULTS));refreshView();if(!DESIGNER)camApply(i,()=>{});redraw()};
+ reset.onclick=()=>{store.set('cam_'+i.id,Object.assign({},CAM_DEFAULTS));refreshView();if(!DESIGNER){camSend(i,'led',0,()=>{});camApply(i,()=>{})}redraw()};
  return[pick('الدقة','framesize',[['QVGA 320×240','qvga'],['VGA 640×480','vga'],['SVGA 800×600','svga'],['XGA 1024×768','xga']]),
   pick('جودة الصورة','quality',[['منخفضة (أسرع)','low'],['متوسطة','med'],['عالية','high']]),
   slide('الإضاءة (الفلاش)','led',0,255),

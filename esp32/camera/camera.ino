@@ -84,7 +84,7 @@ bool startCamera() {
 // ---------------------------------------------------------------- control of the pins
 const char *LAYOUT_FILE = "/layout.json";
 // Free when no SD card is used. GPIO12 must be low while the board starts.
-const int OUTPUTS[] = {13, 14, 15, 2, 12};
+const int OUTPUTS[] = {13, 14, 15, 2, 12, FLASH_PIN};   // pin 4 is the flash
 const int MOTOR[] = {13, 15, 14, 2};       // L298N IN1, IN2, IN3, IN4 (joystick and arrows)
 const int RGB_PINS[] = {14, 15, 13};       // red, green, blue (common cathode)
 
@@ -104,7 +104,7 @@ void report(const String &key, float value) {
 // The camera clock uses LED timer 0, so the pins take channels on other timers:
 // 2..6 for PWM and 10..14 for servos.
 int outputIndex(int pin) {
-  for (int i = 0; i < 5; i++) if (OUTPUTS[i] == pin) return i;
+  for (int i = 0; i < 6; i++) if (OUTPUTS[i] == pin) return i;
   return -1;
 }
 
@@ -129,10 +129,20 @@ void ledWrite(int pin, int channel, int freq, int bits, uint32_t duty) {
 }
 
 void pwmWrite(int pin, int value) {        // 0..255
+  if (pin == FLASH_PIN) { flash(value); return; }
   ledWrite(pin, 2 + outputIndex(pin), 5000, 8, constrain(value, 0, 255));
 }
 
+// The flash stays on its own LED channel, so that the camera settings keep working.
+void switchPin(int pin, bool on) {
+  if (pin == FLASH_PIN) { flash(on ? 255 : 0); return; }
+  release(pin);
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, on ? HIGH : LOW);
+}
+
 void servoWrite(int pin, int angle) {      // 500..2500 microseconds at 50 Hz
+  if (pin == FLASH_PIN) return;
   uint32_t us = 500 + constrain(angle, 0, 180) * 2000L / 180;
   ledWrite(pin, 10 + outputIndex(pin), 50, 16, us * 65535UL / 20000);
 }
@@ -193,9 +203,7 @@ void handle(const String &m) {
   int pin = key.substring(1).toInt();
   if (outputIndex(pin) < 0) return;
   if (key[0] == 'W') {                      // on for this many seconds; 0 stops now
-    release(pin);
-    pinMode(pin, OUTPUT);
-    digitalWrite(pin, value > 0 ? HIGH : LOW);
+    switchPin(pin, value > 0);
     timing[pin] = value > 0;
     offAt[pin] = millis() + value * 1000UL;
     report("W" + String(pin), value > 0 ? value : 0);
@@ -203,7 +211,7 @@ void handle(const String &m) {
   }
   if (key[0] == 'D' || key[0] == 'P') timing[pin] = false;   // a manual command wins
   if (key[0] == 'S') servoWrite(pin, value);
-  if (key[0] == 'D') { release(pin); pinMode(pin, OUTPUT); digitalWrite(pin, value ? HIGH : LOW); }
+  if (key[0] == 'D') switchPin(pin, value);
   if (key[0] == 'P') pwmWrite(pin, value);
 }
 
@@ -244,7 +252,7 @@ void runTimers() {
     long left = (long)(offAt[pin] - millis());
     if (left <= 0) {
       timing[pin] = false;
-      digitalWrite(pin, LOW);
+      switchPin(pin, false);
       report("D" + String(pin), 0);
       left = 0;
     }
