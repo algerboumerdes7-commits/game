@@ -47,6 +47,16 @@ var store = {
   }
 };
 var BOARDS = {
+  esp32cam: {
+    label: 'ESP32-CAM',
+    // the free pins when no SD card is used; none of them can read analog values with WiFi on
+    out: ['D13', 'D14', 'D15', 'D2', 'D12'],
+    pwm: ['P13', 'P14', 'P15', 'P2', 'P12'],
+    in: ['NONE'],
+    pwmMax: 255,
+    adcMax: 4095,
+    port: 82
+  },
   esp32: {
     label: 'ESP32',
     out: [5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33].map(function (n) {
@@ -76,6 +86,10 @@ var moved = function moved(a) {
   return a.replace(/192\.168\.4\.(\d+)/, function (m, n) {
     return '192.168.43.' + (n === '1' ? 10 : n === '50' ? 50 : +n + 1);
   });
+};
+// the camera board serves its video on port 81, so its control socket is on 82
+var wsAddress = function wsAddress(host, board) {
+  return /:\d+$/.test(host) ? 'ws://' + host + '/' : 'ws://' + host + ':' + (BOARDS[board] && BOARDS[board].port || 81) + '/';
 };
 var DEFAULT_DEVICES = [{
   id: 'dev1',
@@ -150,7 +164,7 @@ function chList(b, type) {
   if (type === 'servo') return s.out.map(function (c) {
     return 'S' + c.slice(1);
   });
-  if (type === 'knob') return ['HSET'].concat(_toConsumableArray(s.pwm));
+  if (type === 'knob') return b === 'esp32cam' ? s.pwm : ['HSET'].concat(_toConsumableArray(s.pwm));
   if (type === 'joystick') return ['JOY'];
   if (type === 'dpad') return ['DIR'];
   if (type === 'rgb') return ['RGB'];
@@ -642,9 +656,8 @@ function connectDev(d) {
   devStatus[d.id] = 'جارٍ الاتصال…';
   renderDevs();
   var sock;
-  var wsUrl = /:\d+$/.test(d.ip) ? 'ws://' + d.ip + '/' : 'ws://' + d.ip + ':81/';
   try {
-    sock = new WebSocket(wsUrl);
+    sock = new WebSocket(wsAddress(d.ip, d.board));
   } catch (e) {
     devStatus[d.id] = 'عنوان غير صحيح';
     renderDevs();
@@ -2137,7 +2150,8 @@ function setView(v) {
 /* physical pins a widget drives or reads, with the kind of use */
 function pinsOf(i, board) {
   var _ref6;
-  var esp32 = board !== 'esp8266',
+  var cam = board === 'esp32cam',
+    esp32 = board !== 'esp8266',
     use = function use(kind, list) {
       return list.map(function (p) {
         return [esp32 ? 'GPIO' + p : p, kind];
@@ -2152,8 +2166,8 @@ function pinsOf(i, board) {
   var reads = function reads(c) {
     return /^A\d+$/.test(c) ? use('input', [esp32 ? c.slice(1) : c]) : [];
   };
-  if (i.type === 'joystick' || i.type === 'dpad') return use('motor', esp32 ? [16, 17, 18, 19] : ['D1', 'D2', 'D5', 'D6']);
-  if (i.type === 'rgb') return use('rgb', esp32 ? [25, 32, 33] : ['D7', 'D6', 'D8']);
+  if (i.type === 'joystick' || i.type === 'dpad') return use('motor', cam ? [13, 15, 14, 2] : esp32 ? [16, 17, 18, 19] : ['D1', 'D2', 'D5', 'D6']);
+  if (i.type === 'rgb') return use('rgb', cam ? [14, 15, 13] : esp32 ? [25, 32, 33] : ['D7', 'D6', 'D8']);
   if (i.ch === 'HSET' && i.type === 'knob') return use('humid', [esp32 ? 27 : 'D0']);
   if (i.type === 'servo') return one(i.ch, 'servo');
   if (['switch', 'push', 'slider', 'fan', 'schedule', 'timer', 'knob'].indexOf(i.type) >= 0) return one(i.ch, 'out');
@@ -2817,7 +2831,7 @@ function sendToBoard() {
       }
     };
     try {
-      sock = new WebSocket(/:\d+$/.test(host) ? 'ws://' + host + '/' : 'ws://' + host + ':81/');
+      sock = new WebSocket(wsAddress(host, main.board));
     } catch (e) {
       done('عنوان غير صحيح');
       return;
@@ -2916,8 +2930,15 @@ function openDevicesDlg() {
       }), h('option', {
         value: 'esp8266',
         textContent: 'ESP8266'
+      }), h('option', {
+        value: 'esp32cam',
+        textContent: 'ESP32-CAM'
       }));
       bSel.value = d.board;
+      // the camera sketch uses a fixed address
+      bSel.onchange = function () {
+        if (bSel.value === 'esp32cam') ipIn.value = '192.168.43.50';
+      };
       var saveBtn = h('button', {
         textContent: 'حفظ'
       });
@@ -2931,6 +2952,13 @@ function openDevicesDlg() {
         if (prevMax !== nextMax) {
           allItems().forEach(function (it) {
             if (it.type === 'slider' && (it.devId || activeDevId) === d.id && it.max === prevMax) it.max = nextMax;
+          });
+          saveLayout();
+        }
+        if (prevBoard !== d.board) {
+          // move the widgets to channels the new board has
+          allItems().forEach(function (it) {
+            if ((it.devId || activeDevId) === d.id && TYPES[it.type][4]) it.ch = boardChFor(d.board, it.type, it.ch);
           });
           saveLayout();
         }

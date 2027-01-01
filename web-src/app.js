@@ -6,6 +6,14 @@ const h=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(ta
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 const BOARDS={
+ esp32cam:{
+  label:'ESP32-CAM',
+  // the free pins when no SD card is used; none of them can read analog values with WiFi on
+  out:['D13','D14','D15','D2','D12'],
+  pwm:['P13','P14','P15','P2','P12'],
+  in:['NONE'],
+  pwmMax:255,adcMax:4095,port:82
+ },
  esp32:{
   label:'ESP32',
   out:[5,13,14,16,17,18,19,21,22,23,25,26,27,32,33].map(n=>'D'+n),
@@ -24,6 +32,8 @@ const BOARDS={
 /* the phone's hotspot is the network (Android 6: 192.168.43.1). The first board keeps the layout. */
 // addresses saved by earlier versions, when the main board created the network
 const moved=a=>a.replace(/192\.168\.4\.(\d+)/,(m,n)=>'192.168.43.'+(n==='1'?10:n==='50'?50:+n+1));
+// the camera board serves its video on port 81, so its control socket is on 82
+const wsAddress=(host,board)=>/:\d+$/.test(host)?'ws://'+host+'/':'ws://'+host+':'+(BOARDS[board]&&BOARDS[board].port||81)+'/';
 const DEFAULT_DEVICES=[{id:'dev1',name:'لوحة 1',ip:'192.168.43.10',board:'esp32'}];
 function cleanDevices(list){
  if(!Array.isArray(list)||!list.length)return DEFAULT_DEVICES.map(d=>({...d}));
@@ -53,7 +63,7 @@ function chList(b,type){
  if(type==='switch'||type==='push'||type==='schedule')return s.out;
  if(type==='slider'||type==='fan')return s.pwm;
  if(type==='servo')return s.out.map(c=>'S'+c.slice(1));
- if(type==='knob')return['HSET',...s.pwm];
+ if(type==='knob')return b==='esp32cam'?s.pwm:['HSET',...s.pwm];
  if(type==='joystick')return['JOY'];
  if(type==='dpad')return['DIR'];
  if(type==='rgb')return['RGB'];
@@ -248,7 +258,7 @@ function connectDev(d){
  if(demo){devStatus[d.id]='تجريبي';renderDevs();return}
  devStatus[d.id]='جارٍ الاتصال…';renderDevs();
  let sock;
- const wsUrl=/:\d+$/.test(d.ip)?'ws://'+d.ip+'/':'ws://'+d.ip+':81/';try{sock=new WebSocket(wsUrl)}catch(e){devStatus[d.id]='عنوان غير صحيح';renderDevs();return}
+ try{sock=new WebSocket(wsAddress(d.ip,d.board))}catch(e){devStatus[d.id]='عنوان غير صحيح';renderDevs();return}
  sockets[d.id]=sock;
  sock.onopen=()=>{devFails[d.id]=0;devLastSeen[d.id]=Date.now();
   devStatus[d.id]='متصل';renderDevs();
@@ -632,11 +642,11 @@ function addItem(type){
 function setView(v){view=v;zoom=null;$('screen').scrollTop=0;fit();refresh()}
 /* physical pins a widget drives or reads, with the kind of use */
 function pinsOf(i,board){
- const esp32=board!=='esp8266',use=(kind,list)=>list.map(p=>[esp32?'GPIO'+p:p,kind]);
+ const cam=board==='esp32cam',esp32=board!=='esp8266',use=(kind,list)=>list.map(p=>[esp32?'GPIO'+p:p,kind]);
  const label=c=>esp32?c.slice(1):'D'+c.slice(1),one=(c,kind)=>/^[DPS]\d+$/.test(c)?use(kind,[label(c)]):[];
  const reads=c=>/^A\d+$/.test(c)?use('input',[esp32?c.slice(1):c]):[];
- if(i.type==='joystick'||i.type==='dpad')return use('motor',esp32?[16,17,18,19]:['D1','D2','D5','D6']);
- if(i.type==='rgb')return use('rgb',esp32?[25,32,33]:['D7','D6','D8']);
+ if(i.type==='joystick'||i.type==='dpad')return use('motor',cam?[13,15,14,2]:esp32?[16,17,18,19]:['D1','D2','D5','D6']);
+ if(i.type==='rgb')return use('rgb',cam?[14,15,13]:esp32?[25,32,33]:['D7','D6','D8']);
  if(i.ch==='HSET'&&i.type==='knob')return use('humid',[esp32?27:'D0']);
  if(i.type==='servo')return one(i.ch,'servo');
  if(['switch','push','slider','fan','schedule','timer','knob'].indexOf(i.type)>=0)return one(i.ch,'out');
@@ -821,7 +831,7 @@ function sendToBoard(){
   note.textContent='جارٍ الإرسال…';ok.disabled=true;
   let sock,timer;
   const done=text=>{clearTimeout(timer);ok.disabled=false;note.textContent=text;if(sock){sock.onerror=sock.onmessage=null;sock.close()}};
-  try{sock=new WebSocket(/:\d+$/.test(host)?'ws://'+host+'/':'ws://'+host+':81/')}catch(e){done('عنوان غير صحيح');return}
+  try{sock=new WebSocket(wsAddress(host,main.board))}catch(e){done('عنوان غير صحيح');return}
   timer=setTimeout(()=>done('لم ترد اللوحة. تأكد من أن الحاسوب واللوحة متصلان بنقطة اتصال الهاتف، ومن رفع الكود الجديد'),6000);
   sock.onopen=()=>sock.send(msg);
   sock.onerror=()=>done('تعذر الاتصال باللوحة');
@@ -855,8 +865,10 @@ function openDevicesDlg(){
   listBox.replaceChildren(...devices.map((d,idx)=>{
    const nameIn=h('input',{value:d.name,style:'width:110px'});
    const ipIn=h('input',{value:d.ip,dir:'ltr',style:'width:130px'});
-   const bSel=h('select',{},h('option',{value:'esp32',textContent:'ESP32'}),h('option',{value:'esp8266',textContent:'ESP8266'}));
+   const bSel=h('select',{},h('option',{value:'esp32',textContent:'ESP32'}),h('option',{value:'esp8266',textContent:'ESP8266'}),h('option',{value:'esp32cam',textContent:'ESP32-CAM'}));
    bSel.value=d.board;
+   // the camera sketch uses a fixed address
+   bSel.onchange=()=>{if(bSel.value==='esp32cam')ipIn.value='192.168.43.50'};
    const saveBtn=h('button',{textContent:'حفظ'});
    saveBtn.onclick=()=>{
     const prevBoard=d.board;
@@ -869,6 +881,10 @@ function openDevicesDlg(){
      allItems().forEach(it=>{
       if(it.type==='slider'&&(it.devId||activeDevId)===d.id&&it.max===prevMax)it.max=nextMax;
      });
+     saveLayout();
+    }
+    if(prevBoard!==d.board){ // move the widgets to channels the new board has
+     allItems().forEach(it=>{if((it.devId||activeDevId)===d.id&&TYPES[it.type][4])it.ch=boardChFor(d.board,it.type,it.ch)});
      saveLayout();
     }
     devices=cleanDevices(devices);
