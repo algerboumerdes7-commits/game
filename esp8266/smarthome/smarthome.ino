@@ -15,6 +15,11 @@ const char *PASSWORD = "12345678";   // the hotspot password; change both
 const int DHT_PIN = 2;               // D4: DHT11 data pin, shared with the built-in LED
 const int HUMIDIFIER_PIN = 16;       // D0: on while humidity is below the target
 
+// Wheel speed: a Hall sensor (NJK-5002C) on D7 and a magnet on the wheel. Set these two:
+const float WHEEL_DIAMETER_CM = 20.0;   // outer diameter of your wheel
+const int MAGNETS = 1;                  // magnets on the wheel, equally spaced
+const int SPEED_PIN = 13;               // D7
+
 struct Pin { int label; int gpio; };
 const Pin PINS[] = {{0, 16}, {1, 5}, {2, 4}, {3, 0}, {4, 2}, {5, 14}, {6, 12}, {7, 13}, {8, 15}};
 
@@ -39,13 +44,66 @@ bool timing[9];
 unsigned long lastTimer = 0;
 bool dhtOff = false;                 // D4 was taken as an output; RST brings the sensor back
 
-// The built-in LED on D4 lights when the pin is low, so D4 is inverted: "on" means lit.
-void switchPin(int n, int gpio, bool on) { digitalWrite(gpio, (n == 4 ? !on : on) ? HIGH : LOW); }
-
 void report(const String &key, float value) {
   String m = key + "=" + String(value, 1);
   ws.broadcastTXT(m);
 }
+
+bool watchSpeed = false;                          // the design shows RPM or SPEED
+volatile unsigned long lastPulse = 0, pulses = 0;
+unsigned long refPulse = 0, lastSpeed = 0;
+bool haveRef = false;
+float rpm = 0;
+
+void IRAM_ATTR onMagnet() {
+  unsigned long now = micros();
+  if (now - lastPulse < 5000) return;             // one pass must count once
+  lastPulse = now;
+  pulses++;
+}
+
+void startSpeed() {
+  if (watchSpeed) return;
+  watchSpeed = true;
+  pinMode(SPEED_PIN, INPUT_PULLUP);
+  pulses = 0;
+  haveRef = false;
+  rpm = 0;
+  attachInterrupt(digitalPinToInterrupt(SPEED_PIN), onMagnet, FALLING);
+}
+
+void stopSpeed() {                                // D7 is wanted as an output
+  if (!watchSpeed) return;
+  watchSpeed = false;
+  detachInterrupt(digitalPinToInterrupt(SPEED_PIN));
+}
+
+// Averages over all passes since the last report, so one magnet is enough.
+void runSpeed() {
+  if (!watchSpeed || millis() - lastSpeed < 1000) return;
+  lastSpeed = millis();
+  noInterrupts();
+  unsigned long n = pulses, at = lastPulse;
+  pulses = 0;
+  interrupts();
+  if (n) {
+    if (haveRef && at != refPulse) rpm = n * 60000000.0 / (at - refPulse) / MAGNETS;
+    refPulse = at;
+    haveRef = true;
+  } else if (haveRef) {
+    unsigned long quiet = micros() - refPulse;
+    if (quiet > 5000000) { rpm = 0; haveRef = false; }      // stopped
+    else if (quiet) {                                        // slowing down
+      float atMost = 60000000.0 / quiet / MAGNETS;
+      if (atMost < rpm) rpm = atMost;
+    }
+  }
+  report("RPM", rpm);
+  report("SPEED", rpm * 3.14159265 * WHEEL_DIAMETER_CM * 60 / 100000);   // km/h
+}
+
+// The built-in LED on D4 lights when the pin is low, so D4 is inverted: "on" means lit.
+void switchPin(int n, int gpio, bool on) { digitalWrite(gpio, (n == 4 ? !on : on) ? HIGH : LOW); }
 
 void sendMessage(int box, const String &text) {   // box 1..4 = MSG1..MSG4
   String m = "MSG" + String(box) + "=" + text;
@@ -85,6 +143,7 @@ bool extra(const String &key, int value) {
   }
   else if (key == "RGB") {
     for (int i = 0; i < 3; i++) {
+      if (RGB_PINS[i] == SPEED_PIN) stopSpeed();
       pinMode(RGB_PINS[i], OUTPUT);
       analogWrite(RGB_PINS[i], ((value >> (16 - 8 * i)) & 255) * 1023 / 255);
     }
@@ -100,6 +159,7 @@ int gpioFor(int label) {
 
 void handle(const String &m) {
   if (m == "R A0") { watchA0 = true; return; }
+  if (m == "R RPM" || m == "R SPEED") { startSpeed(); return; }
   int eq = m.indexOf('=');
   if (eq < 1) return;
   String key = m.substring(0, eq);
@@ -118,6 +178,7 @@ void handle(const String &m) {
   if (gpio < 0) return;
   int n = key.substring(1).toInt();
   if (n == 4) dhtOff = true;
+  if (gpio == SPEED_PIN) stopSpeed();
   if (n == 0) target = -1;                  // a manual command takes D0 from the humidifier
   if (key[0] == 'W') {                      // on for this many seconds; 0 stops now
     if (servos[n].attached()) servos[n].detach();
@@ -207,6 +268,7 @@ void loop() {
   // the phone went out of range or froze: do not leave the motors running
   if (driving && millis() - lastMove > 1000) { joyX = joyY = 0; drive(0, 0); }
   runTimers();
+  runSpeed();
   if (millis() - last < 2000) return;
   last = millis();
   float t = dhtOff ? NAN : dht.readTemperature();

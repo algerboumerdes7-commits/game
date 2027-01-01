@@ -27,7 +27,7 @@ const BOARDS={
   // D4 is also the built-in LED and the DHT11; D0 has no PWM
   out:['D1','D2','D5','D6','D7','D0','D3','D4','D8'],
   pwm:['P1','P2','P5','P6','P7','P3','P4','P8'],
-  in:['TEMP','HUM','A0'],
+  in:['TEMP','HUM','A0','RPM','SPEED'],
   pwmMax:1023,adcMax:1023
  }
 };
@@ -252,7 +252,7 @@ function sendTo(devId,msg){const s=sockets[devId];if(s&&s.readyState===1)s.send(
 function send(msg){sendTo(activeDevId,msg)}
 function subscribe(){
  if(DESIGNER)return;
- allItems().forEach(i=>{const did=i.devId||activeDevId;chansOf(i).forEach(c=>{if(/^A\d+$/.test(c))sendTo(did,'R '+c)})});
+ allItems().forEach(i=>{const did=i.devId||activeDevId;chansOf(i).forEach(c=>{if(/^(A\d+|RPM|SPEED)$/.test(c))sendTo(did,'R '+c)})});
 }
 function connectDev(d){
  clearTimeout(retries[d.id]);
@@ -265,7 +265,7 @@ function connectDev(d){
  sock.onopen=()=>{devFails[d.id]=0;devLastSeen[d.id]=Date.now();
   devStatus[d.id]='متصل';renderDevs();
   if(d.id===devices[0].id)sock.send('GET_LAYOUT');
-  allItems().filter(i=>(i.devId||activeDevId)===d.id).forEach(i=>chansOf(i).forEach(c=>{if(/^A\d+$/.test(c))sendTo(d.id,'R '+c)}));
+  allItems().filter(i=>(i.devId||activeDevId)===d.id).forEach(i=>chansOf(i).forEach(c=>{if(/^(A\d+|RPM|SPEED)$/.test(c))sendTo(d.id,'R '+c)}));
   syncOutputs(d.id,true);
  };
  sock.onmessage=e=>{
@@ -669,7 +669,7 @@ function setView(v){view=v;zoom=null;$('screen').scrollTop=0;fit();refresh()}
 function pinsOf(i,board){
  const cam=board==='esp32cam',esp32=board!=='esp8266',use=(kind,list)=>list.map(p=>[esp32?'GPIO'+p:p,kind]);
  const label=c=>esp32?c.slice(1):'D'+c.slice(1),one=(c,kind)=>/^[DPS]\d+$/.test(c)?use(kind,[label(c)]):[];
- const reads=c=>/^A\d+$/.test(c)?use('input',[esp32?c.slice(1):c]):!esp32&&(c==='TEMP'||c==='HUM')?use('dht',['D4']):[];
+ const reads=c=>/^A\d+$/.test(c)?use('input',[esp32?c.slice(1):c]):!esp32&&(c==='TEMP'||c==='HUM')?use('dht',['D4']):!esp32&&(c==='RPM'||c==='SPEED')?use('speed',['D7']):[];
  if(i.type==='joystick'||i.type==='dpad')return use('motor',cam?[13,15,14,2]:esp32?[16,17,18,19]:['D1','D2','D5','D6']);
  if(i.type==='rgb')return use('rgb',cam?[14,15,13]:esp32?[25,32,33]:['D7','D6','D8']);
  if(i.ch==='HSET'&&i.type==='knob')return use('humid',[esp32?27:'D0']);
@@ -992,7 +992,7 @@ function tick(){
   const key=did+':'+i.ch+i.on+i.off;if(lastSched[i.id]!==key+want){lastSched[i.id]=key+want;output(i.ch,want,did)}});
  if(demo)demoTimers();
  soundAlarms();
- if(demo){const t=Date.now()/8000;devices.forEach((d,idx)=>{receive('TEMP',Math.round((23+4*Math.sin(t+idx))*10)/10,d.id);receive('HUM',Math.round(45+12*Math.cos(t/2+idx)),d.id)});allItems().filter(i=>/^A\d+$/.test(i.ch)).forEach(i=>receive(i.ch,Math.round(50+40*Math.sin(t)),i.devId||activeDevId));
+ if(demo){const t=Date.now()/8000;devices.forEach((d,idx)=>{receive('TEMP',Math.round((23+4*Math.sin(t+idx))*10)/10,d.id);receive('HUM',Math.round(45+12*Math.cos(t/2+idx)),d.id)});allItems().filter(i=>/^(A\d+|RPM|SPEED)$/.test(i.ch)).forEach(i=>receive(i.ch,Math.round(50+40*Math.sin(t)),i.devId||activeDevId));
   allItems().forEach(i=>{if(i.type==='msg'&&!messages[keyOf(i.devId,i.ch)])receiveText(i.ch,'مثال: رسالة من اللوحة',i.devId||activeDevId)})}
 }
 addEventListener('resize',()=>{fit();refresh()});

@@ -77,7 +77,7 @@ var BOARDS = {
     // D4 is also the built-in LED and the DHT11; D0 has no PWM
     out: ['D1', 'D2', 'D5', 'D6', 'D7', 'D0', 'D3', 'D4', 'D8'],
     pwm: ['P1', 'P2', 'P5', 'P6', 'P7', 'P3', 'P4', 'P8'],
-    in: ['TEMP', 'HUM', 'A0'],
+    in: ['TEMP', 'HUM', 'A0', 'RPM', 'SPEED'],
     pwmMax: 1023,
     adcMax: 1023
   }
@@ -641,7 +641,7 @@ function subscribe() {
   allItems().forEach(function (i) {
     var did = i.devId || activeDevId;
     chansOf(i).forEach(function (c) {
-      if (/^A\d+$/.test(c)) sendTo(did, 'R ' + c);
+      if (/^(A\d+|RPM|SPEED)$/.test(c)) sendTo(did, 'R ' + c);
     });
   });
 }
@@ -678,7 +678,7 @@ function connectDev(d) {
       return (i.devId || activeDevId) === d.id;
     }).forEach(function (i) {
       return chansOf(i).forEach(function (c) {
-        if (/^A\d+$/.test(c)) sendTo(d.id, 'R ' + c);
+        if (/^(A\d+|RPM|SPEED)$/.test(c)) sendTo(d.id, 'R ' + c);
       });
     });
     syncOutputs(d.id, true);
@@ -2245,7 +2245,7 @@ function pinsOf(i, board) {
       return /^[DPS]\d+$/.test(c) ? use(kind, [label(c)]) : [];
     };
   var reads = function reads(c) {
-    return /^A\d+$/.test(c) ? use('input', [esp32 ? c.slice(1) : c]) : !esp32 && (c === 'TEMP' || c === 'HUM') ? use('dht', ['D4']) : [];
+    return /^A\d+$/.test(c) ? use('input', [esp32 ? c.slice(1) : c]) : !esp32 && (c === 'TEMP' || c === 'HUM') ? use('dht', ['D4']) : !esp32 && (c === 'RPM' || c === 'SPEED') ? use('speed', ['D7']) : [];
   };
   if (i.type === 'joystick' || i.type === 'dpad') return use('motor', cam ? [13, 15, 14, 2] : esp32 ? [16, 17, 18, 19] : ['D1', 'D2', 'D5', 'D6']);
   if (i.type === 'rgb') return use('rgb', cam ? [14, 15, 13] : esp32 ? [25, 32, 33] : ['D7', 'D6', 'D8']);
@@ -3249,7 +3249,7 @@ function tick() {
       receive('HUM', Math.round(45 + 12 * Math.cos(t / 2 + idx)), d.id);
     });
     allItems().filter(function (i) {
-      return /^A\d+$/.test(i.ch);
+      return /^(A\d+|RPM|SPEED)$/.test(i.ch);
     }).forEach(function (i) {
       return receive(i.ch, Math.round(50 + 40 * Math.sin(t)), i.devId || activeDevId);
     });
