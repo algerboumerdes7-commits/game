@@ -395,6 +395,17 @@ function camControls(i,refreshView,redraw){
   note,reset];
 }
 /* MJPEG stream from an ESP32-CAM. The designer only shows a placeholder. */
+/* Full screen: the video alone, outside the scaled layout, which an old phone draws with difficulty. */
+let closeFull=null;
+function openFull(i,img,restore){
+ if(closeFull)return;
+ const box=h('div',{id:'camfull'}),st=$('stage'),y=window.pageYOffset;
+ const place=()=>{const r=camSettings(i).rotate,side=r===90||r===270,W=innerWidth,H=innerHeight,w=side?H:W,ht=side?W:H,t=`rotate(${r}deg)`;
+  Object.assign(img.style,{width:w+'px',height:ht+'px',left:(W-w)/2+'px',top:(H-ht)/2+'px',webkitTransform:t,transform:t})};
+ box.append(img);document.body.append(box);st.style.display='none';place();addEventListener('resize',place);
+ closeFull=()=>{closeFull=null;removeEventListener('resize',place);restore();box.remove();st.style.display='';fit();refresh();scrollTo(0,y)};
+ box.onclick=()=>closeFull();
+}
 function camera(i,b){
  const img=h('img',{alt:''}),note=h('div',{className:'camnote'}),btn=h('button'),view=h('div',{className:'cam'},img,note);
  const set=h('button',{textContent:'⚙'}),shot=h('button',{textContent:'📷'}),bar=h('div',{className:'cambar'},btn,set,shot);
@@ -405,6 +416,8 @@ function camera(i,b){
   Object.assign(img.style,{width:w+'px',height:ht+'px',left:(vw-w)/2+'px',top:(vh-ht)/2+'px',webkitTransform:t,transform:t});
  };
  camViews[i.id]=rotate;
+ const restore=()=>{view.insertBefore(img,note);rotate()};
+ view.onclick=()=>{if(!DESIGNER&&playing[i.id]&&img.style.display!=='none')openFull(i,img,restore)};
  let timer,run=0;
  const stop=()=>{run++;clearTimeout(timer);img.onload=img.onerror=null;img.removeAttribute('src');img.src='';img.style.display='none'};
  const start=()=>{
@@ -413,7 +426,7 @@ function camera(i,b){
   camApply(i,ok=>{
    if(mine!==run)return;
    img.onload=()=>{note.textContent=ok?'':'تعذر ضبط الإعدادات (حدّث كود الكاميرا)'};
-   img.onerror=()=>{img.style.display='none';note.textContent='تعذر الاتصال. إعادة المحاولة…';timer=setTimeout(start,3000)};
+   img.onerror=()=>{if(closeFull)closeFull();img.style.display='none';note.textContent='تعذر الاتصال. إعادة المحاولة…';timer=setTimeout(start,3000)};
    rotate();img.style.display='';img.src=i.url+(i.url.indexOf('?')<0?'?':'&')+'t='+Date.now();
   });
  };
@@ -650,6 +663,7 @@ function showConflicts(){
 function render(){
  renderTabs();
  const page=curPage(),items=page.items;
+ if(closeFull)closeFull();
  cameraStops.forEach(f=>f());cameraStops=[];updaters=[];const st=$('stage');st.className=editing?'editing':'';
  st.replaceChildren(...[...items].sort((a,b)=>(b.type==='panel')-(a.type==='panel')).map(i=>{
   const e=h('div',{className:`w ${i.type} ${paint(i.color)}${i.locked?' locked':''}`});const place=()=>Object.assign(e.style,{left:i.x+'px',top:i.y+'px',width:i.w+'px',height:i.h+'px'});place();

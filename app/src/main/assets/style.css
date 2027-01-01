@@ -94,3 +94,5 @@ table{width:100%;border-collapse:collapse;text-align:center}td,th{border-bottom:
 .camsettings label input[type=range]{-webkit-flex:1;flex:1;width:auto;min-width:0}
 .camsettings label input[type=checkbox]{width:22px;height:22px;margin:0}
 .camsettings select{-webkit-flex:none;flex:none;width:190px;margin:0;padding:4px}
+#camfull{position:fixed;top:0;left:0;right:0;bottom:0;z-index:40;background:#000;overflow:hidden}
+#camfull img{position:absolute;object-fit:contain}

@@ -990,6 +990,51 @@ function camControls(i, refreshView, redraw) {
   return [pick('الدقة', 'framesize', [['QVGA 320×240', 'qvga'], ['VGA 640×480', 'vga'], ['SVGA 800×600', 'svga'], ['XGA 1024×768', 'xga']]), pick('جودة الصورة', 'quality', [['منخفضة (أسرع)', 'low'], ['متوسطة', 'med'], ['عالية', 'high']]), slide('الإضاءة (الفلاش)', 'led', 0, 255), pick('تدوير الصورة', 'rotate', [['0°', 0], ['90°', 90], ['180°', 180], ['270°', 270]]), check('عكس أفقي', 'hmirror'), check('عكس رأسي', 'vflip'), slide('السطوع', 'brightness', -2, 2), slide('التباين', 'contrast', -2, 2), slide('تشبع الألوان', 'saturation', -2, 2), note, reset];
 }
 /* MJPEG stream from an ESP32-CAM. The designer only shows a placeholder. */
+/* Full screen: the video alone, outside the scaled layout, which an old phone draws with difficulty. */
+var _closeFull = null;
+function openFull(i, img, restore) {
+  if (_closeFull) return;
+  var box = h('div', {
+      id: 'camfull'
+    }),
+    st = $('stage'),
+    y = window.pageYOffset;
+  var place = function place() {
+    var r = camSettings(i).rotate,
+      side = r === 90 || r === 270,
+      W = innerWidth,
+      H = innerHeight,
+      w = side ? H : W,
+      ht = side ? W : H,
+      t = "rotate(".concat(r, "deg)");
+    Object.assign(img.style, {
+      width: w + 'px',
+      height: ht + 'px',
+      left: (W - w) / 2 + 'px',
+      top: (H - ht) / 2 + 'px',
+      webkitTransform: t,
+      transform: t
+    });
+  };
+  box.append(img);
+  document.body.append(box);
+  st.style.display = 'none';
+  place();
+  addEventListener('resize', place);
+  _closeFull = function closeFull() {
+    _closeFull = null;
+    removeEventListener('resize', place);
+    restore();
+    box.remove();
+    st.style.display = '';
+    fit();
+    refresh();
+    scrollTo(0, y);
+  };
+  box.onclick = function () {
+    return _closeFull();
+  };
+}
 function camera(i, b) {
   var img = h('img', {
       alt: ''
@@ -1029,6 +1074,13 @@ function camera(i, b) {
     });
   };
   camViews[i.id] = rotate;
+  var restore = function restore() {
+    view.insertBefore(img, note);
+    rotate();
+  };
+  view.onclick = function () {
+    if (!DESIGNER && playing[i.id] && img.style.display !== 'none') openFull(i, img, restore);
+  };
   var timer,
     run = 0;
   var stop = function stop() {
@@ -1053,6 +1105,7 @@ function camera(i, b) {
         note.textContent = ok ? '' : 'تعذر ضبط الإعدادات (حدّث كود الكاميرا)';
       };
       img.onerror = function () {
+        if (_closeFull) _closeFull();
         img.style.display = 'none';
         note.textContent = 'تعذر الاتصال. إعادة المحاولة…';
         timer = setTimeout(_start, 3000);
@@ -2163,6 +2216,7 @@ function render() {
   renderTabs();
   var page = curPage(),
     items = page.items;
+  if (_closeFull) _closeFull();
   cameraStops.forEach(function (f) {
     return f();
   });
