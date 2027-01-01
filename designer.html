@@ -29,6 +29,7 @@ canvas{width:100%;direction:ltr}
 .cam img{position:absolute;object-fit:contain}
 .camnote{position:absolute;top:45%;left:0;right:0;text-align:center;color:#8b98bd}
 .cambar{display:flex;margin-top:6px}.cambar button{margin:0 3px}
+.cambar .camrec{color:#ff4d5e}.cambar .camrec.on{background:#ff4d5e;color:#fff}
 .camwarn{color:#ff4d5e;max-width:300px}
 .rg{display:flex;direction:ltr}.rg button{padding:2px 10px;margin:0 2px}
 .row{width:100%;display:flex;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,.1);padding:5px}
@@ -559,9 +560,13 @@ function openFull(i,img,restore){
  closeFull=()=>{closeFull=null;removeEventListener('resize',place);restore();box.remove();st.style.display='';fit();refresh();scrollTo(0,y)};
  box.onclick=()=>closeFull();
 }
+/* Recording: the app becomes the camera's only viewer and sends the pictures back for display. */
+let recording=null;
+window.recFrame=data=>{if(recording)recording.frame(data)};
+window.recEnded=()=>{if(recording)recording.ended()};
 function camera(i,b){
  const img=h('img',{alt:''}),note=h('div',{className:'camnote'}),btn=h('button'),view=h('div',{className:'cam'},img,note);
- const set=h('button',{textContent:'⚙'}),shot=h('button',{textContent:'📷'}),bar=h('div',{className:'cambar'},btn,set,shot);
+ const set=h('button',{textContent:'⚙'}),shot=h('button',{textContent:'📷'}),rec=h('button',{className:'camrec',textContent:'●',title:'تسجيل فيديو'}),bar=h('div',{className:'cambar'},btn,rec,set,shot);
  const vw=Math.max(60,i.w-26),vh=Math.max(60,i.h-105);
  view.style.height=vh+'px';
  const rotate=()=>{
@@ -584,11 +589,30 @@ function camera(i,b){
   });
  };
  const show=()=>{const dObj=getDev(i.devId||activeDevId);const ext=(dObj&&i.url&&!i.url.includes(dObj.ip))?' (بث خارجي)':'';btn.textContent=playing[i.id]?'■ إيقاف':'▶ تشغيل البث';if(!playing[i.id])note.textContent=(DESIGNER?'يظهر البث داخل التطبيق':'البث متوقف')+ext};
- btn.onclick=()=>{if(DESIGNER)return;playing[i.id]=!playing[i.id];if(playing[i.id])start();else stop();show()};
+ let clock;
+ const recIdle=()=>{clearInterval(clock);rec.textContent='●';rec.classList.remove('on')};
+ const stopRec=()=>{if(recording&&recording.id===i.id){recording=null;window.Android.stopRecording();recIdle()}};
+ const record=()=>{
+  if(recording)return;
+  stop();if(!window.Android.startRecording(i.url)){if(playing[i.id])start();return}
+  playing[i.id]=true;show();img.style.display='';rotate();note.textContent='جارٍ الاتصال بالكاميرا…';
+  const began=Date.now(),time=()=>{const s=Math.floor((Date.now()-began)/1000);rec.textContent='■ '+Math.floor(s/60)+':'+('0'+s%60).slice(-2)};
+  recording={id:i.id,
+   frame:data=>{note.textContent='';img.src='data:image/jpeg;base64,'+data},
+   ended:()=>{recording=null;recIdle();if(playing[i.id])start()}};
+  rec.classList.add('on');time();clock=setInterval(time,1000);
+ };
+ rec.onclick=()=>{
+  if(DESIGNER||!camBase(i.url)||!window.Android||!window.Android.startRecording)return;
+  if(!recording){camApply(i,record);return}
+  /* the stream comes back when the app reports that the file is closed */
+  if(recording.id===i.id)window.Android.stopRecording();
+ };
+ btn.onclick=()=>{if(DESIGNER)return;playing[i.id]=!playing[i.id];if(playing[i.id])start();else{stopRec();stop()}show()};
  set.onclick=()=>{if(!DESIGNER&&camBase(i.url))camDialog(i,rotate)};
  shot.onclick=()=>{if(!DESIGNER&&camBase(i.url)&&window.Android)window.Android.savePhoto(camBase(i.url)+'/capture',camSettings(i).rotate)};
  img.style.display='none';rotate();show();if(playing[i.id])start();
- cameraStops.push(stop);b.append(view,bar);
+ cameraStops.push(()=>{stopRec();stop()});b.append(view,bar);
 }
 let cameraStops=[];
 function arc(i,setter){

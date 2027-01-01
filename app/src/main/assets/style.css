@@ -27,6 +27,7 @@ canvas{width:100%;direction:ltr}
 .cam img{position:absolute;object-fit:contain}
 .camnote{position:absolute;top:45%;left:0;right:0;text-align:center;color:#8b98bd}
 .cambar{display:flex;margin-top:6px}.cambar button{margin:0 3px}
+.cambar .camrec{color:#ff4d5e}.cambar .camrec.on{background:#ff4d5e;color:#fff}
 .camwarn{color:#ff4d5e;max-width:300px}
 .rg{display:flex;direction:ltr}.rg button{padding:2px 10px;margin:0 2px}
 .row{width:100%;display:flex;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,.1);padding:5px}

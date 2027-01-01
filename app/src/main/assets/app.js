@@ -1054,6 +1054,14 @@ function openFull(i, img, restore) {
     return _closeFull();
   };
 }
+/* Recording: the app becomes the camera's only viewer and sends the pictures back for display. */
+var recording = null;
+window.recFrame = function (data) {
+  if (recording) recording.frame(data);
+};
+window.recEnded = function () {
+  if (recording) recording.ended();
+};
 function camera(i, b) {
   var img = h('img', {
       alt: ''
@@ -1071,9 +1079,14 @@ function camera(i, b) {
     shot = h('button', {
       textContent: '📷'
     }),
+    rec = h('button', {
+      className: 'camrec',
+      textContent: '●',
+      title: 'تسجيل فيديو'
+    }),
     bar = h('div', {
       className: 'cambar'
-    }, btn, set, shot);
+    }, btn, rec, set, shot);
   var vw = Math.max(60, i.w - 26),
     vh = Math.max(60, i.h - 105);
   view.style.height = vh + 'px';
@@ -1140,10 +1153,68 @@ function camera(i, b) {
     btn.textContent = playing[i.id] ? '■ إيقاف' : '▶ تشغيل البث';
     if (!playing[i.id]) note.textContent = (DESIGNER ? 'يظهر البث داخل التطبيق' : 'البث متوقف') + ext;
   };
+  var clock;
+  var recIdle = function recIdle() {
+    clearInterval(clock);
+    rec.textContent = '●';
+    rec.classList.remove('on');
+  };
+  var stopRec = function stopRec() {
+    if (recording && recording.id === i.id) {
+      recording = null;
+      window.Android.stopRecording();
+      recIdle();
+    }
+  };
+  var record = function record() {
+    if (recording) return;
+    stop();
+    if (!window.Android.startRecording(i.url)) {
+      if (playing[i.id]) _start();
+      return;
+    }
+    playing[i.id] = true;
+    show();
+    img.style.display = '';
+    rotate();
+    note.textContent = 'جارٍ الاتصال بالكاميرا…';
+    var began = Date.now(),
+      time = function time() {
+        var s = Math.floor((Date.now() - began) / 1000);
+        rec.textContent = '■ ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2);
+      };
+    recording = {
+      id: i.id,
+      frame: function frame(data) {
+        note.textContent = '';
+        img.src = 'data:image/jpeg;base64,' + data;
+      },
+      ended: function ended() {
+        recording = null;
+        recIdle();
+        if (playing[i.id]) _start();
+      }
+    };
+    rec.classList.add('on');
+    time();
+    clock = setInterval(time, 1000);
+  };
+  rec.onclick = function () {
+    if (DESIGNER || !camBase(i.url) || !window.Android || !window.Android.startRecording) return;
+    if (!recording) {
+      camApply(i, record);
+      return;
+    }
+    /* the stream comes back when the app reports that the file is closed */
+    if (recording.id === i.id) window.Android.stopRecording();
+  };
   btn.onclick = function () {
     if (DESIGNER) return;
     playing[i.id] = !playing[i.id];
-    if (playing[i.id]) _start();else stop();
+    if (playing[i.id]) _start();else {
+      stopRec();
+      stop();
+    }
     show();
   };
   set.onclick = function () {
@@ -1156,7 +1227,10 @@ function camera(i, b) {
   rotate();
   show();
   if (playing[i.id]) _start();
-  cameraStops.push(stop);
+  cameraStops.push(function () {
+    stopRec();
+    stop();
+  });
   b.append(view, bar);
 }
 var cameraStops = [];
