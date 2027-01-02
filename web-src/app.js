@@ -614,6 +614,18 @@ function body(i){
  return b;
 }
 
+/* Widgets made of fixed-size parts grow and shrink as a whole: [width, height] at which they
+   are shown at their natural size. The others already size their drawing from the widget. */
+const NATURAL={led:[150,110],value:[190,110],slider:[240,100],label:[250,50],alarm:[190,110],data:[190,110],
+ schedule:[200,140],entry:[300,130],timer:[240,230],rgb:[300,240],fan:[180,260],list:[300,160]};
+const isRow=i=>i.w>=i.h*2.4;
+function natural(i){
+ if(i.type==='switch')return isRow(i)?[200,75]:[130,90];
+ if(i.type==='gauge'&&i.style==='number')return[210,130];
+ return NATURAL[i.type]||null;
+}
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+
 /* ---------- pages / tabs ---------- */
 function editPage(p){
  const name=h('input',{value:p.name});
@@ -727,8 +739,19 @@ function render(){
   const e=h('div',{className:`w ${i.type} ${paint(i.color)}${i.locked?' locked':''}`});const place=()=>Object.assign(e.style,{left:i.x+'px',top:i.y+'px',width:i.w+'px',height:i.h+'px'});place();
   const dObj=getDev(i.devId||activeDevId),title=h('div',{className:'t',textContent:(i.icon?i.icon+' ':'')+i.name});
   const tags=DESIGNER&&devices.length>1&&!['panel','label'].includes(i.type)?[h('span',{className:'devtag',textContent:dObj.name})]:[];
-  if(i.type==='switch'&&i.h<110){const b=body(i);b.style.flex='0';e.classList.add('switch');e.style.alignItems='center';e.append(title,...tags,b)}
-  else e.append(title,...tags,...(['panel','label'].includes(i.type)?[]:[body(i)]));
+  const size=natural(i),plain=['panel','label'].includes(i.type);
+  if(size){
+   /* lay the content out at its natural scale, then enlarge it to fill the widget */
+   const k=clamp(Math.min(i.w/size[0],i.h/size[1]),.6,6),row=i.type==='switch'&&isRow(i),inner=h('div',{className:'inner'+(row?' row-sw':'')});
+   inner.style.width=(i.w-2)/k+'px';inner.style.height=(i.h-2)/k+'px';inner.style.transform=`scale(${k})`;
+   let content=null;
+   if(!plain){content=body(i);if(row)content.style.flex='0'}
+   inner.append(title,...(content?[content]:[]));e.classList.add('scaled');e.append(inner,...tags);
+  }else{
+   // the round instruments leave the title free to grow with them
+   if(['gauge','knob','servo'].includes(i.type))title.style.fontSize=15*clamp(Math.min(i.w/210,i.h/260),1,3)+'px';
+   e.append(title,...tags,...(plain?[]:[body(i)]));
+  }
   if(!DESIGNER&&isSpeed(i)){const set=h('button',{className:'spdset',textContent:'⚙'});set.onclick=()=>speedDialog(i.devId||activeDevId);e.append(set)}
   if(editing){const grip=h('div',{className:'grip'});e.append(grip);drag(e,grip,i,place)}
   return e}));

@@ -2120,6 +2120,34 @@ function body(i) {
   return b;
 }
 
+/* Widgets made of fixed-size parts grow and shrink as a whole: [width, height] at which they
+   are shown at their natural size. The others already size their drawing from the widget. */
+var NATURAL = {
+  led: [150, 110],
+  value: [190, 110],
+  slider: [240, 100],
+  label: [250, 50],
+  alarm: [190, 110],
+  data: [190, 110],
+  schedule: [200, 140],
+  entry: [300, 130],
+  timer: [240, 230],
+  rgb: [300, 240],
+  fan: [180, 260],
+  list: [300, 160]
+};
+var isRow = function isRow(i) {
+  return i.w >= i.h * 2.4;
+};
+function natural(i) {
+  if (i.type === 'switch') return isRow(i) ? [200, 75] : [130, 90];
+  if (i.type === 'gauge' && i.style === 'number') return [210, 130];
+  return NATURAL[i.type] || null;
+}
+var clamp = function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+};
+
 /* ---------- pages / tabs ---------- */
 function editPage(p) {
   var name = h('input', {
@@ -2425,13 +2453,31 @@ function render() {
       className: 'devtag',
       textContent: dObj.name
     })] : [];
-    if (i.type === 'switch' && i.h < 110) {
-      var b = body(i);
-      b.style.flex = '0';
-      e.classList.add('switch');
-      e.style.alignItems = 'center';
-      e.append.apply(e, [title].concat(tags, [b]));
-    } else _callSpread(e.append, e, [title].concat(_toConsumableArray(tags), _toConsumableArray(['panel', 'label'].includes(i.type) ? [] : [body(i)])));
+    var size = natural(i),
+      plain = ['panel', 'label'].includes(i.type);
+    if (size) {
+      /* lay the content out at its natural scale, then enlarge it to fill the widget */
+      var k = clamp(Math.min(i.w / size[0], i.h / size[1]), .6, 6),
+        row = i.type === 'switch' && isRow(i),
+        inner = h('div', {
+          className: 'inner' + (row ? ' row-sw' : '')
+        });
+      inner.style.width = (i.w - 2) / k + 'px';
+      inner.style.height = (i.h - 2) / k + 'px';
+      inner.style.transform = "scale(".concat(k, ")");
+      var content = null;
+      if (!plain) {
+        content = body(i);
+        if (row) content.style.flex = '0';
+      }
+      _callSpread(inner.append, inner, [title].concat(_toConsumableArray(content ? [content] : [])));
+      e.classList.add('scaled');
+      e.append.apply(e, [inner].concat(tags));
+    } else {
+      // the round instruments leave the title free to grow with them
+      if (['gauge', 'knob', 'servo'].includes(i.type)) title.style.fontSize = 15 * clamp(Math.min(i.w / 210, i.h / 260), 1, 3) + 'px';
+      _callSpread(e.append, e, [title].concat(_toConsumableArray(tags), _toConsumableArray(plain ? [] : [body(i)])));
+    }
     if (!DESIGNER && isSpeed(i)) {
       var set = h('button', {
         className: 'spdset',
